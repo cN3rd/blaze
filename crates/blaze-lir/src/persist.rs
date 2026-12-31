@@ -548,7 +548,7 @@ impl<const N: usize> SectionTableWriter<N> {
         magic: &[u8; 8],
     ) -> Result<Self, SectionWriteError> {
         Self::begin_with(out.len(), out, magic, |out, end| {
-            out.try_reserve(end.saturating_sub(out.len()))?;
+            out.reserve(end.saturating_sub(out.len()));
             out.resize(end, 0);
             Ok(out.as_mut_slice())
         })
@@ -588,7 +588,7 @@ impl<const N: usize> SectionTableWriter<N> {
         index: usize,
     ) -> Result<usize, SectionWriteError> {
         self.start_with(out.len(), index, |start| {
-            out.try_reserve(start.saturating_sub(out.len()))?;
+            out.reserve(start.saturating_sub(out.len()));
             out.resize(start, 0);
             Ok(())
         })
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn failed_section_finish_leaves_descriptors_unmodified() {
-        let mut bytes = crate::scratch_vec(0);
+        let mut bytes = alloc::vec::Vec::with_capacity(0);
         let mut writer = must_ok(SectionTableWriter::<2>::try_begin(&mut bytes, b"sections"));
         must_ok(writer.try_start_section(&mut bytes, 0));
         bytes.push(42);

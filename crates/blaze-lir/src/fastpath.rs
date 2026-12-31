@@ -3,7 +3,6 @@
 
 use alloc::vec::Vec;
 
-use crate::{GuardedVec, guard_filled, guard_vec};
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -329,7 +328,7 @@ fn root(v: View<'_>, mut i: usize) -> usize {
 }
 
 fn flood(cfg: &CfgAnalysis, seen: &mut [bool], allowed: &[bool], reverse: bool) -> Option<()> {
-    let mut work = guard_vec(alloc::vec::Vec::new());
+    let mut work = alloc::vec::Vec::new();
     for (i, &seed) in seen.iter().enumerate() {
         if seed {
             work.push(u32::try_from(i).ok()?);
@@ -350,16 +349,16 @@ fn flood(cfg: &CfgAnalysis, seen: &mut [bool], allowed: &[bool], reverse: bool) 
 }
 
 struct Partition {
-    keep: GuardedVec<bool>,
-    rest: GuardedVec<bool>,
-    targets: GuardedVec<usize>,
+    keep: alloc::vec::Vec<bool>,
+    rest: alloc::vec::Vec<bool>,
+    targets: alloc::vec::Vec<usize>,
     stats: FastpathStats,
 }
 
 // A trivial guard can already avoid a prologue by machine shrink-wrapping.
 // Count stores only on the return side, excluding setup shared with the call.
 fn trivial_exit(v: View<'_>, cfg: &CfgAnalysis, p: &Partition) -> Option<bool> {
-    let mut to_rest = guard_filled(v.blocks(), false);
+    let mut to_rest = alloc::vec![false; v.blocks()];
     for &t in p.targets.iter() {
         *to_rest.get_mut(t)? = true;
     }
@@ -411,8 +410,8 @@ fn trivial_exit(v: View<'_>, cfg: &CfgAnalysis, p: &Partition) -> Option<bool> {
         return Some(true);
     }
     // The small-store exception applies only to an acyclic suffix.
-    let mut degree = guard_filled(v.blocks(), 0usize);
-    let mut work = guard_vec(alloc::vec::Vec::new());
+    let mut degree = alloc::vec![0usize; v.blocks()];
+    let mut work = alloc::vec::Vec::new();
     for b in 0..v.blocks() {
         if *p.rest.get(b)? {
             let d = degree.get_mut(b)?;
@@ -440,14 +439,14 @@ fn trivial_exit(v: View<'_>, cfg: &CfgAnalysis, p: &Partition) -> Option<bool> {
 
 fn partition(v: View<'_>, cfg: &CfgAnalysis, opts: FastpathOpts) -> Option<Partition> {
     let n = v.blocks();
-    let mut clean = guard_filled(n, false);
-    let mut frame = guard_filled(n, false);
+    let mut clean = alloc::vec![false; n];
+    let mut frame = alloc::vec![false; n];
     for b in 0..n {
         let block = Block(u32::try_from(b).ok()?);
         *frame.get_mut(b)? = v.block(block).any(|i| needs_frame(v, i));
         *clean.get_mut(b)? = !*frame.get(b)? && v.block_kind(block) == BlockKind::Normal;
     }
-    let mut keep = guard_filled(n, false);
+    let mut keep = alloc::vec![false; n];
     for round in 0..4 {
         if !*clean.first()? {
             return None;
@@ -455,7 +454,7 @@ fn partition(v: View<'_>, cfg: &CfgAnalysis, opts: FastpathOpts) -> Option<Parti
         keep.fill(false);
         *keep.first_mut()? = true;
         flood(cfg, &mut keep, &clean, false)?;
-        let reachable = guard_vec({ <[_]>::to_vec(&keep) });
+        let reachable = { <[_]>::to_vec(&keep) };
         for b in 0..n {
             *keep.get_mut(b)? &= v.op(v.terminator(Block(u32::try_from(b).ok()?))) == Op::Return;
         }
@@ -488,8 +487,8 @@ fn partition(v: View<'_>, cfg: &CfgAnalysis, opts: FastpathOpts) -> Option<Parti
             return None;
         }
     }
-    let mut targets = guard_vec(alloc::vec::Vec::new());
-    let mut rest = guard_filled(n, false);
+    let mut targets = alloc::vec::Vec::new();
+    let mut rest = alloc::vec![false; n];
     let mut stats = FastpathStats { splits: 1, ..FastpathStats::default() };
     for b in 0..n {
         let block = Block(u32::try_from(b).ok()?);
@@ -547,15 +546,15 @@ fn partition(v: View<'_>, cfg: &CfgAnalysis, opts: FastpathOpts) -> Option<Parti
 struct Way {
     block: usize,
     // (old instruction, slow argument position), including target params last.
-    args: GuardedVec<(usize, usize)>,
+    args: alloc::vec::Vec<(usize, usize)>,
     live: usize,
 }
 
 struct Layout {
-    params: GuardedVec<ParamRec>,
-    ways: GuardedVec<Way>,
-    rematerialize: GuardedVec<usize>,
-    home: GuardedVec<u32>,
+    params: alloc::vec::Vec<ParamRec>,
+    ways: alloc::vec::Vec<Way>,
+    rematerialize: alloc::vec::Vec<usize>,
+    home: alloc::vec::Vec<u32>,
 }
 
 fn plain(ty: u16) -> ParamRec {
@@ -585,7 +584,7 @@ fn fits(params: &[ParamRec], selector: bool, opts: FastpathOpts) -> bool {
 }
 
 fn layout(v: View<'_>, cfg: &CfgAnalysis, p: &Partition, opts: FastpathOpts) -> Option<Layout> {
-    let mut home = guard_filled(v.len(), NONE);
+    let mut home = alloc::vec![NONE; v.len()];
     for b in 0..v.blocks() {
         if *p.keep.get(b)? {
             let id = u32::try_from(b).ok()?;
@@ -594,11 +593,11 @@ fn layout(v: View<'_>, cfg: &CfgAnalysis, p: &Partition, opts: FastpathOpts) -> 
     }
     // At most 64 distinct candidates, including loop definitions. Stop
     // liveness at a redefinition in the copy, even for a block parameter.
-    let mut candidates = guard_vec(alloc::vec::Vec::new());
-    let mut rematerialize = guard_vec(alloc::vec::Vec::new());
-    let mut index = guard_filled(v.len(), NONE);
-    let mut live = guard_filled(v.blocks(), 0u64);
-    let mut kill = guard_filled(v.blocks(), 0u64);
+    let mut candidates = alloc::vec::Vec::new();
+    let mut rematerialize = alloc::vec::Vec::new();
+    let mut index = alloc::vec![NONE; v.len()];
+    let mut live = alloc::vec![0u64; v.blocks()];
+    let mut kill = alloc::vec![0u64; v.blocks()];
     for b in 0..v.blocks() {
         if !*p.rest.get(b)? {
             continue;
@@ -638,7 +637,7 @@ fn layout(v: View<'_>, cfg: &CfgAnalysis, p: &Partition, opts: FastpathOpts) -> 
             }
         }
     }
-    let mut work = guard_vec(alloc::vec::Vec::new());
+    let mut work = alloc::vec::Vec::new();
     for b in 0..v.blocks() {
         if *live.get(b)? != 0 {
             work.push(b);
@@ -658,12 +657,12 @@ fn layout(v: View<'_>, cfg: &CfgAnalysis, p: &Partition, opts: FastpathOpts) -> 
     }
 
     let own = v.sig(SigId(v.head.sig)).params;
-    let mut params = guard_vec({ <[_]>::to_vec(own) });
-    let mut ways = guard_vec(alloc::vec::Vec::new());
-    let mut bound = guard_filled(own.len(), false);
+    let mut params = { <[_]>::to_vec(own) };
+    let mut ways = alloc::vec::Vec::new();
+    let mut bound = alloc::vec![false; own.len()];
     for &block in p.targets.iter() {
-        let mut used = guard_filled(params.len(), false);
-        let mut args = guard_vec(alloc::vec::Vec::new());
+        let mut used = alloc::vec![false; params.len()];
+        let mut args = alloc::vec::Vec::new();
         let mask = *live.get(block)?;
         let mine = candidates
             .iter()
@@ -712,8 +711,8 @@ fn layout(v: View<'_>, cfg: &CfgAnalysis, p: &Partition, opts: FastpathOpts) -> 
     }
     let selector = ways.len() > 1;
     if !fits(&params, selector, opts) {
-        let mut renumber = guard_filled(params.len(), 0usize);
-        let mut kept = guard_vec(alloc::vec::Vec::new());
+        let mut renumber = alloc::vec![0usize; params.len()];
+        let mut kept = alloc::vec::Vec::new();
         for (j, &param) in params.iter().enumerate() {
             if *bound.get(j)? {
                 *renumber.get_mut(j)? = kept.len();
@@ -822,7 +821,7 @@ fn fast_half(
     let slow_ref = RefId(column_index(f.refs.len())?);
     f.refs.push(RefRec { place: sym, kind: RefKind::Func.to_word() });
     let sig = column_index(v.sigs.len())?;
-    let mut blocks = guard_filled(v.blocks(), NONE);
+    let mut blocks = alloc::vec![NONE; v.blocks()];
     let mut next = 0u32;
     for b in 0..v.blocks() {
         if *p.keep.get(b).ok_or(INVALID_LAYOUT)? || p.targets.binary_search(&b).is_ok() {
@@ -830,8 +829,8 @@ fn fast_half(
             next = next.checked_add(1).ok_or(INVALID_LAYOUT)?;
         }
     }
-    let mut values = guard_filled(v.len(), NONE);
-    let mut fixups = crate::scratch_vec(0);
+    let mut values = alloc::vec![NONE; v.len()];
+    let mut fixups = alloc::vec::Vec::with_capacity(0);
     for b in 0..v.blocks() {
         if *blocks.get(b).ok_or(INVALID_LAYOUT)? == NONE {
             continue;
@@ -862,7 +861,7 @@ fn fast_half(
         })?;
         // Values can be defined later in layout order. Defer those
         // operands until the final map is complete, just like copied edges.
-        let mut args = guard_vec(alloc::vec::Vec::new());
+        let mut args = alloc::vec::Vec::new();
         let own = v.sig(SigId(v.head.sig)).params;
         for (j, &param) in layout.params.iter().enumerate() {
             let arg = if layout.ways.len() > 1 && j + 1 == layout.params.len() {
@@ -956,8 +955,8 @@ fn slow_half(v: View<'_>, p: &Partition, layout: &Layout) -> Result<Func, Simpli
     for param in layout.params.iter() {
         emit(&mut f, Op::Param, Ty(param.ty), 0)?;
     }
-    let mut values = guard_filled(v.len(), NONE);
-    let mut fixups = crate::scratch_vec(0);
+    let mut values = alloc::vec![NONE; v.len()];
+    let mut fixups = alloc::vec::Vec::with_capacity(0);
     for &x in layout.rematerialize.iter() {
         let mapped = copy_remapped_with_fixups(&v, x, &values, None, &mut f, &mut fixups);
         *values.get_mut(x).ok_or(INVALID_LAYOUT)? = mapped;
@@ -966,7 +965,7 @@ fn slow_half(v: View<'_>, p: &Partition, layout: &Layout) -> Result<Func, Simpli
     // Direct substitution works unless a loop redefines the value or two
     // ways pack it differently. In those cases use a private slot, subsequently
     // promoted to SSA by scalar_replace.
-    let mut addr = guard_filled(v.len(), NONE);
+    let mut addr = alloc::vec![NONE; v.len()];
     let mut spills = false;
     for way in layout.ways.iter() {
         for &(x, j) in way.args.get(..way.live).ok_or(INVALID_LAYOUT)? {
@@ -1000,7 +999,7 @@ fn slow_half(v: View<'_>, p: &Partition, layout: &Layout) -> Result<Func, Simpli
     } else {
         1
     };
-    let mut blocks = guard_filled(v.blocks(), NONE);
+    let mut blocks = alloc::vec![NONE; v.blocks()];
     for b in 0..v.blocks() {
         if *p.rest.get(b).ok_or(INVALID_LAYOUT)? {
             *blocks.get_mut(b).ok_or(INVALID_LAYOUT)? = next;
@@ -1207,8 +1206,8 @@ pub fn split_leaf_fastpaths(
     }
     // A later malformed body or refused allocation must not leave a tail call
     // behind without the corresponding split record. Stage only actual splits.
-    let mut pending = guard_vec(alloc::vec::Vec::new());
-    let mut splits = guard_vec(alloc::vec::Vec::new());
+    let mut pending = alloc::vec::Vec::new();
+    let mut splits = alloc::vec::Vec::new();
     let mut stats = FastpathStats::default();
     for i in 0..orig_len {
         let parent = bodies.get_mut(i).ok_or(INVALID_LAYOUT)?;
@@ -1222,20 +1221,18 @@ pub fn split_leaf_fastpaths(
         if sym == NONE {
             // Sparse symbol numbers may already include u32::MAX.
             let len = v.refs.len().checked_add(1).ok_or(INVALID_LAYOUT)?;
-            let mut used = guard_vec(
-                ({
-                    {
-                        let item = false;
-                        let len = len;
-                        let mut out = alloc::vec::Vec::new();
-                        out.try_reserve(len).map(|()| {
-                            out.resize(len, item);
-                            out
-                        })
-                    }
-                })
-                .map_err(|cause| SimplifyError::allocation(i, "occupied symbol numbers", cause))?,
-            );
+            let mut used = ({
+                {
+                    let item = false;
+                    let len = len;
+                    let mut out = alloc::vec::Vec::new();
+                    out.try_reserve(len).map(|()| {
+                        out.resize(len, item);
+                        out
+                    })
+                }
+            })
+            .map_err(|cause| SimplifyError::allocation(i, "occupied symbol numbers", cause))?;
             for rec in v.refs {
                 if let Some(bit) = used.get_mut(crate::index(rec.place)) {
                     *bit = true;
@@ -1247,10 +1244,7 @@ pub fn split_leaf_fastpaths(
         }
         let Some(split) = split_leaf_fastpath(v, sym, opts)? else { continue };
         let parent_id = parent.id;
-        ids.try_reserve(1).map_err(|_| SimplifyError::Refused {
-            inst: i,
-            what: "slow path body identity allocation",
-        })?;
+        ids.reserve(1);
         let slow_id = slow_identity(parent_id, &mut ids);
         let slow_ref = split.slow_ref;
         let mut imported_refs = Vec::new();
@@ -1289,9 +1283,7 @@ pub fn split_leaf_fastpaths(
             inst: 0,
             what: "a fast path missing its outlined function reference",
         })?;
-        splits
-            .try_push(FastpathSplitRecord { parent_id, slow_id, slow_ref })
-            .map_err(|failure| SimplifyError::allocation(i, "fast path split records", failure))?;
+        splits.push(FastpathSplitRecord { parent_id, slow_id, slow_ref });
         crate::simplify::reserve_column(&mut parent.imported_refs, 1, i, "fast path references")?;
         let import = ImportedRef {
             caller_ref: slow_ref,
@@ -1299,22 +1291,14 @@ pub fn split_leaf_fastpaths(
             source_ref: ImportedRef::DIRECT_BODY_REF,
             rec,
         };
-        pending
-            .try_push((i, split.fast, import, fast_summary, slow))
-            .map_err(|failure| SimplifyError::allocation(i, "pending fast path splits", failure))?;
+        pending.push((i, split.fast, import, fast_summary, slow));
         stats.splits += 1;
         stats.targets += split.stats.targets;
         stats.shared_insts += split.stats.shared_insts;
         stats.kept_insts += split.stats.kept_insts;
         stats.cold_targets += split.stats.cold_targets;
     }
-    bodies.try_reserve_exact(pending.len()).map_err(|cause| {
-        SimplifyError::allocation(
-            0,
-            "outlined LTO bodies",
-            alloc::collections::TryReserveError::from(cause),
-        )
-    })?;
+    bodies.reserve_exact(pending.len());
     // Indices came from the unchanged original prefix. Append in record order.
     pending.as_mut_slice().reverse();
     while let Some((i, fast, import, summary, slow)) = pending.pop() {
@@ -1325,7 +1309,7 @@ pub fn split_leaf_fastpaths(
         parent.summary_changed = summary.summary_hash != parent.prev_summary.summary_hash;
         bodies.push(slow);
     }
-    Ok(FastpathModuleResult { splits: splits.into_inner(), stats })
+    Ok(FastpathModuleResult { splits: splits, stats })
 }
 
 #[cfg(test)]

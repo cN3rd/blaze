@@ -27,11 +27,8 @@
 //! it may be read back from memory or a callee after the resume), is never read after a
 //! suspension, so its bytes need not outlive the poll that wrote them.
 
-use crate::{GuardedVec, guard_vec};
-
 use super::{
-    Body, CoroutineError, Panics, Plant, Shape, Split, View, index_word, successors, try_filled,
-    zero_words,
+    Body, CoroutineError, Panics, Plant, Shape, Split, View, index_word, successors, zero_words,
 };
 use crate::func::{NONE, SlotId};
 use crate::op::MemoryRole;
@@ -106,7 +103,7 @@ pub fn split_in(
 /// cancel target reaches a read of the slot before any full-slot overwrite or `slot_dead`.
 /// Thus a non-dropping loop local written and read only before `.await` — and overwritten on
 /// the next iteration after resume — is not falsely treated as live across the suspension.
-pub(super) fn reached_after(body: &Body<'_>) -> Result<GuardedVec<bool>, CoroutineError> {
+pub(super) fn reached_after(body: &Body<'_>) -> Result<alloc::vec::Vec<bool>, CoroutineError> {
     let view = &body.view;
     let blocks = view.blocks();
     let slots = view.slots.len();
@@ -115,7 +112,7 @@ pub(super) fn reached_after(body: &Body<'_>) -> Result<GuardedVec<bool>, Corouti
         let drop_path = *body.in_drop.get(b).ok_or(CoroutineError::TooLarge)?;
         Ok(poll || drop_path)
     };
-    let mut out = try_filled(slots, false)?;
+    let mut out = alloc::vec![false; slots];
     if slots == 0 || body.suspends.is_empty() {
         return Ok(out);
     }
@@ -183,13 +180,13 @@ pub(super) fn reached_after(body: &Body<'_>) -> Result<GuardedVec<bool>, Corouti
         let end = start.checked_add(words).ok_or(CoroutineError::TooLarge)?;
         Ok(start..end)
     };
-    let mut queued = try_filled(blocks, false)?;
-    let mut work: GuardedVec<Block> = guard_vec(alloc::vec::Vec::new());
+    let mut queued = alloc::vec![false; blocks];
+    let mut work: alloc::vec::Vec<Block> = alloc::vec::Vec::new();
     let enqueue = |b: Block,
                    src: &[u64],
                    live_in: &mut [u64],
                    queued: &mut [bool],
-                   work: &mut GuardedVec<Block>|
+                   work: &mut alloc::vec::Vec<Block>|
      -> Result<(), CoroutineError> {
         let bi = b.index();
         if held(bi)? {
@@ -197,7 +194,7 @@ pub(super) fn reached_after(body: &Body<'_>) -> Result<GuardedVec<bool>, Corouti
             let pending = queued.get_mut(bi).ok_or(CoroutineError::TooLarge)?;
             if union_into(row, src) && !*pending {
                 *pending = true;
-                work.try_push(b).map_err(|e| CoroutineError::Allocation(e))?;
+                work.push(b);
             }
         }
         Ok(())
@@ -336,12 +333,12 @@ pub(super) fn kept_by_name(
     region: Region,
     names: &[SlotName],
     plant: Plant,
-) -> Result<(GuardedVec<bool>, GuardedVec<u32>, GuardedVec<u64>), CoroutineError> {
+) -> Result<(alloc::vec::Vec<bool>, alloc::vec::Vec<u32>, alloc::vec::Vec<u64>), CoroutineError> {
     let view = &body.view;
     let slots = view.slots.len();
-    let mut kept = try_filled(slots, false)?;
-    let mut at = try_filled(slots, NONE)?;
-    let mut by_offset = crate::coroutine::try_scratch_vec(names.len().min(slots))?;
+    let mut kept = alloc::vec![false; slots];
+    let mut at = alloc::vec![NONE; slots];
+    let mut by_offset = alloc::vec::Vec::with_capacity(names.len().min(slots));
     for n in names {
         let i = n.slot.index();
         let invalid = CoroutineError::SlotName { slot: n.slot.0 };
@@ -363,7 +360,7 @@ pub(super) fn kept_by_name(
         }
     }
     let conflicts = super::overlap::conflicts(body, live, &kept, plant)?;
-    let mut ordinal = try_filled(slots, NONE)?;
+    let mut ordinal = alloc::vec![NONE; slots];
     let mut n_kept = 0usize;
     for (ord, &keep) in ordinal.iter_mut().zip(kept.iter()) {
         if keep {
@@ -410,8 +407,8 @@ pub(super) fn kept_by_name(
 }
 
 /// The offsets of the kept slots in slot order (what `overlap::offsets` gives without a region).
-pub(super) fn placed(kept: &[bool], at: &[u32]) -> Result<GuardedVec<u32>, CoroutineError> {
-    let mut out = super::try_scratch_vec(kept.iter().filter(|&&keep| keep).count())?;
-    out.extend_from_iter(kept.iter().zip(at.iter()).filter(|it| *it.0).map(|it| *it.1));
+pub(super) fn placed(kept: &[bool], at: &[u32]) -> Result<alloc::vec::Vec<u32>, CoroutineError> {
+    let mut out = alloc::vec::Vec::with_capacity(kept.iter().filter(|&&keep| keep).count());
+    out.extend(kept.iter().zip(at.iter()).filter(|it| *it.0).map(|it| *it.1));
     Ok(out)
 }

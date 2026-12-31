@@ -24,11 +24,9 @@ use super::{
         push_br_emit, push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst, scratch_owners,
     },
     decode::IntMode::ZeroIndex,
-    idx_or_zero as to_idx, scratch_filled, scratch_vec, set_at, to_u32,
+    idx_or_zero as to_idx, set_at, to_u32,
 };
-use crate::{
-    Block, Flags, Func, GuardedVec, IntCond, Op, Ty, View, cfg::AllPreds, func::BlockKind, verify,
-};
+use crate::{Block, Flags, Func, IntCond, Op, Ty, View, cfg::AllPreds, func::BlockKind, verify};
 
 /// Telemetry returned by [`unroll_scalar_loops`].
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -118,17 +116,17 @@ struct UnrollPlan {
     /// provably `true` (`i1 1`) on every unrolled iteration (`iv + u < u_end <= bound`).
     header_cond_used: bool,
     cmp_cond: IntCond,
-    pre_args: GuardedVec<u32>,
-    reductions: GuardedVec<ScalarReduction>,
+    pre_args: alloc::vec::Vec<u32>,
+    reductions: alloc::vec::Vec<ScalarReduction>,
     /// Unit-stride scalar loads (`i8`/`i16`/`i32`/`i64`/`ptr`/`f32`/`f64`) emitted contiguously
     /// (`+0, +stride, +2*stride, +3*stride`) for `ldp` pair fusion!
-    unit_loads: GuardedVec<UnitLoad>,
+    unit_loads: alloc::vec::Vec<UnitLoad>,
     /// Ordered body instructions to replicate 4x (excluding IV step, exit cmp, unit_loads, and reduction updates).
-    body_insts: GuardedVec<u32>,
-    single_exit_args: GuardedVec<u32>,
+    body_insts: alloc::vec::Vec<u32>,
+    single_exit_args: alloc::vec::Vec<u32>,
     /// Indices into `reductions` whose `update_inst` escapes directly into `exit` (and is promoted
     /// to a new `Op::Param` on `exit` for `SingleBlock` loops).
-    promoted_exits: GuardedVec<usize>,
+    promoted_exits: alloc::vec::Vec<usize>,
 }
 
 fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
@@ -143,9 +141,9 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
 
     // Index cross-block uses once, including branch arguments. A candidate consists
     // of at most two blocks, so one foreign user and a "multiple" bit suffice.
-    let mut foreign = scratch_filled(len, NONE);
-    let mut multiple = scratch_filled(len, false);
-    let mut local_uses = scratch_filled(len, 0u32);
+    let mut foreign = alloc::vec![NONE; len];
+    let mut multiple = alloc::vec![false; len];
+    let mut local_uses = alloc::vec![0u32; len];
     for inst in 0..len {
         let user = at(&inst_block, inst);
         for_each_use(view, inst, |v| {
@@ -161,10 +159,10 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
         });
     }
     // Reuse scratch across candidates. Only entries in the candidate are read.
-    let mut is_red_upd = scratch_filled(len, false);
-    let mut is_unit_load_or_addr = scratch_filled(len, false);
-    let mut is_unit_addr_helper = scratch_filled(len, false);
-    let mut avail_in_u_loop = scratch_filled(len, false);
+    let mut is_red_upd = alloc::vec![false; len];
+    let mut is_unit_load_or_addr = alloc::vec![false; len];
+    let mut is_unit_addr_helper = alloc::vec![false; len];
+    let mut avail_in_u_loop = alloc::vec![false; len];
 
     for h in 1..blocks {
         let header = to_u32(h);
@@ -192,7 +190,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
         if h_params.len() < 2 || h_params.len() > MAX_BODY_INSTS + 1 || pre_argc != h_params.len() {
             continue;
         }
-        let mut pre_args = scratch_vec(pre_argc);
+        let mut pre_args = alloc::vec::Vec::with_capacity(pre_argc);
         for k in 0..pre_argc {
             {
                 pre_args.push(at(view.extra, pre_at + 2 + k))
@@ -215,7 +213,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
                 continue;
             }
             let exit = view.extra.get(e_at.checked_add(2)?..)?.get(..e_argc)?;
-            let mut ex_args = scratch_vec(exit.len());
+            let mut ex_args = alloc::vec::Vec::with_capacity(exit.len());
             for &arg in exit {
                 {
                     ex_args.push(arg)
@@ -254,7 +252,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
                 latch,
                 bat + 2,
                 cv,
-                scratch_vec(0),
+                alloc::vec::Vec::with_capacity(0),
             )
         };
 
@@ -366,7 +364,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
         // 3. A general non-associative serial recurrence (`s -> f(s, iter)` -> threaded sequentially across 4
         //    unrolled bodies while batching 4 contiguous unit-stride loads into `ldp` pairs!).
         let iv_next_idx = to_idx(iv_next_inst);
-        let mut reductions: GuardedVec<ScalarReduction> = scratch_vec(0);
+        let mut reductions: alloc::vec::Vec<ScalarReduction> = alloc::vec::Vec::with_capacity(0);
         let mut bad_param = false;
         for pos in 0..h_params.len() {
             if pos == iv_pos {
@@ -468,7 +466,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
         // reduction update (`acc2`) used directly in downstream blocks is safely promoted to a
         // new block parameter on `exit`!
         let mut bad_escape = false;
-        let mut promoted_exits: GuardedVec<usize> = scratch_vec(0);
+        let mut promoted_exits: alloc::vec::Vec<usize> = alloc::vec::Vec::with_capacity(0);
         let mut update_index = Map::with_hasher(FixedState::default());
         for (idx, red) in reductions.iter().enumerate().rev() {
             update_index.insert(red.update_inst, idx);
@@ -519,7 +517,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
         // `ptr_add(base, iv << shift)` / `ptr_add(base, iv * stride)` (or `ptr_add(base, iv)` for `i8`)
         // so we emit all 4 adjacent loads per base contiguously (`+0, +stride, +2*stride, +3*stride`)
         // for AArch64 `ldp x, x` / `ldp w, w` / `ldp d, d` pair fusion!
-        let mut unit_loads: GuardedVec<UnitLoad> = scratch_vec(0);
+        let mut unit_loads: alloc::vec::Vec<UnitLoad> = alloc::vec::Vec::with_capacity(0);
         let is_iv_val = |v: u32| -> bool {
             v == iv_inst
                 || (view.op(to_idx(v)) == Op::Zext
@@ -685,7 +683,7 @@ fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
             set_at(&mut avail_in_u_loop, ci, true);
         }
         let mut header_cond_used = false;
-        let mut body_insts: GuardedVec<u32> = scratch_vec(0);
+        let mut body_insts: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(0);
         for inst in body_start..body_end {
             if inst == iv_next_idx
                 || inst == ci
@@ -800,11 +798,11 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
-    let mut header_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
-    let mut header_upd = scratch_filled(plan.reductions.len(), NONE);
-    let mut exit_upd = scratch_filled(plan.reductions.len(), NONE);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut outer_fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
+    let mut header_fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
+    let mut header_upd = alloc::vec![NONE; plan.reductions.len()];
+    let mut exit_upd = alloc::vec![NONE; plan.reductions.len()];
     let unroll_u64 = u64::try_from(UNROLL_FACTOR).unwrap_or(4);
 
     for b in 0..blocks {
@@ -1022,7 +1020,7 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
                 || SimplifyError::Refused { inst: term, what: "unrolled argument count overflow" };
             let lanes = plan.reductions.len().checked_mul(UNROLL_FACTOR).ok_or_else(overflow)?;
             let loop_args = n_iv_params.checked_add(lanes).ok_or_else(overflow)?;
-            let mut init_args: GuardedVec<EmitVal> = scratch_vec(loop_args);
+            let mut init_args: alloc::vec::Vec<EmitVal> = alloc::vec::Vec::with_capacity(loop_args);
             if use_ptr_iv {
                 for s in ptr_streams.iter() {
                     {
@@ -1070,7 +1068,7 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
             } else {
                 push_raw_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0)
             };
-            let mut acc_params = scratch_vec(plan.reductions.len());
+            let mut acc_params = alloc::vec::Vec::with_capacity(plan.reductions.len());
             for red in plan.reductions.iter() {
                 {
                     acc_params.push(red.emit_params(&mut func))
@@ -1084,11 +1082,11 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
                 };
             }
 
-            let mut local_maps: [GuardedVec<u32>; UNROLL_FACTOR] = [
-                scratch_filled(len, NONE),
-                scratch_filled(len, NONE),
-                scratch_filled(len, NONE),
-                scratch_filled(len, NONE),
+            let mut local_maps: [alloc::vec::Vec<u32>; UNROLL_FACTOR] = [
+                alloc::vec![NONE; len],
+                alloc::vec![NONE; len],
+                alloc::vec![NONE; len],
+                alloc::vec![NONE; len],
             ];
             for lm in &mut local_maps {
                 for (dst, &src) in lm.iter_mut().zip(val_map.iter()) {
@@ -1101,7 +1099,7 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
 
             // Emit all 4 contiguous loads per `UnitLoad` stream (`+0, +stride, +2*stride, +3*stride`)
             // so AArch64 `isel.rs` fuses them into post-index `ldp x, x, [p], #16` pairs!
-            let mut ptr_nexts = scratch_filled(ptr_streams.len(), NONE);
+            let mut ptr_nexts = alloc::vec![NONE; ptr_streams.len()];
             if use_ptr_iv {
                 for (lidx, ul) in plan.unit_loads.iter().enumerate() {
                     let si = at(&load_stream_idx, lidx);
@@ -1345,7 +1343,7 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
                 }
             }
 
-            let mut back_args: GuardedVec<EmitVal> = scratch_vec(loop_args);
+            let mut back_args: alloc::vec::Vec<EmitVal> = alloc::vec::Vec::with_capacity(loop_args);
             let mut red_args = { alloc::vec::Vec::with_capacity(lanes) };
             let iv_next = if use_ptr_iv {
                 for &pn in ptr_nexts.iter() {
@@ -1468,12 +1466,13 @@ pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError
                         bound_emit,
                         &mut outer_fixups,
                     );
-                    let mut direct_exit_args: GuardedVec<EmitVal> = scratch_vec(
-                        plan.single_exit_args
-                            .len()
-                            .checked_add(plan.promoted_exits.len())
-                            .ok_or_else(overflow)?,
-                    );
+                    let mut direct_exit_args: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(
+                            plan.single_exit_args
+                                .len()
+                                .checked_add(plan.promoted_exits.len())
+                                .ok_or_else(overflow)?,
+                        );
                     for &ea in plan.single_exit_args.iter() {
                         if let Some(ridx) = plan.reductions.iter().position(|r| r.update_inst == ea)
                         {
@@ -1923,12 +1922,12 @@ struct RotatePlan {
     body_on_then: bool,
     cond_v: u32,
     pre_args_at: usize,
-    latches: GuardedVec<(u32, usize)>,
+    latches: alloc::vec::Vec<(u32, usize)>,
     exit_args_at: usize,
     exit_argc: usize,
     /// Header parameters live past the loop: each becomes a new parameter of `exit`, its
     /// argument the initial value on the guard's edge and the next value on each latch's.
-    promoted_params: GuardedVec<usize>,
+    promoted_params: alloc::vec::Vec<usize>,
     /// Natural loop block membership (for routing promoted header-param fixups to `body_entry`
     /// inside the loop vs `exit` outside the loop on non-RPO layouts).
     in_loop: Map<u32, (), FixedState>,
@@ -1957,17 +1956,17 @@ struct RotateCfg {
     /// Each block's predecessors, each once.
     preds: AllPreds,
     /// Each instruction's block.
-    inst_block: GuardedVec<u32>,
+    inst_block: alloc::vec::Vec<u32>,
     /// Cross-block users indexed by defining instruction, including edge arguments.
-    use_heads: GuardedVec<Option<usize>>,
-    uses: GuardedVec<(u32, Option<usize>)>,
+    use_heads: alloc::vec::Vec<Option<usize>>,
+    uses: alloc::vec::Vec<(u32, Option<usize>)>,
 }
 
 fn rotate_cfg(view: View<'_>) -> RotateCfg {
     let inst_block = scratch_owners(&view);
     let preds = AllPreds::build(&view);
-    let mut use_heads = scratch_filled(view.len(), None::<usize>);
-    let mut uses = scratch_vec(0);
+    let mut use_heads = alloc::vec![None::<usize>; view.len()];
+    let mut uses = alloc::vec::Vec::with_capacity(0);
     for inst in 0..view.len() {
         let user = at(&inst_block, inst);
         for_each_use(&view, inst, |v| {
@@ -2058,7 +2057,8 @@ fn plan_rotation(view: View<'_>, h: usize, cfg: &RotateCfg) -> Result<RotatePlan
         return no(No::PreheaderEdge);
     };
 
-    let mut latches: GuardedVec<(u32, usize)> = scratch_vec(latch_blks.len());
+    let mut latches: alloc::vec::Vec<(u32, usize)> =
+        alloc::vec::Vec::with_capacity(latch_blks.len());
     for &lb in latch_blks.iter() {
         let l_term = view.terminator(Block(lb));
         if view.op(l_term) != Op::Jump {
@@ -2078,7 +2078,7 @@ fn plan_rotation(view: View<'_>, h: usize, cfg: &RotateCfg) -> Result<RotatePlan
     // should not allocate or scan a whole-function membership array each.
     let mut in_loop = Map::with_hasher(FixedState::default());
     in_loop.insert(header, ());
-    let mut members = scratch_vec(0);
+    let mut members = alloc::vec::Vec::with_capacity(0);
     for &(lb, _) in latches.iter() {
         if in_loop.insert(lb, ()).is_none() {
             {
@@ -2211,7 +2211,7 @@ fn plan_rotation(view: View<'_>, h: usize, cfg: &RotateCfg) -> Result<RotatePlan
     // - a header parameter used outside the loop: it is live across the exit, so it becomes a
     //   new parameter of `exit` (`promoted_params`), fed from the guard and every latch; a use
     //   laid out before `exit` cannot see that parameter: declined.
-    let mut promoted_params: GuardedVec<usize> = scratch_vec(0);
+    let mut promoted_params: alloc::vec::Vec<usize> = alloc::vec::Vec::with_capacity(0);
     for def_block in core::iter::once(header).chain(members.iter().copied()) {
         for vi in view.block(Block(def_block)) {
             let mut promote = false;
@@ -2301,7 +2301,7 @@ fn rewrite_rotation(view: View<'_>, plan: &RotatePlan) -> Result<Func, SimplifyE
     // For `PreEdge::Jump`, omit the dead `header` block (shifting indices `> header` down by 1).
     // For `PreEdge::BrThen`/`PreEdge::BrElse`, reuse `header`'s block index as `rot_guard` so
     // `preheader`'s `Br` edge targets `rot_guard` with 0 args and all other block indices stay fixed!
-    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
+    let mut blk_map: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         if plan.pre_edge == PreEdge::Jump {
@@ -2345,19 +2345,19 @@ fn rewrite_rotation(view: View<'_>, plan: &RotatePlan) -> Result<Func, SimplifyE
         |func: &mut Func,
          val_map: &[u32],
          edge_args_at: usize,
-         target_fixups: &mut crate::GuardedVec<ValFixup>| {
+         target_fixups: &mut alloc::vec::Vec<ValFixup>| {
             let mut edge_args = { alloc::vec::Vec::with_capacity(n_params) };
             for k in 0..n_params {
                 {
                     edge_args.push(EmitVal::resolve(val_map, at(view.extra, edge_args_at + k)))
                 };
             }
-            let mut local_map = scratch_filled(len, NONE);
+            let mut local_map = alloc::vec![NONE; len];
             for (dst, &src) in local_map.iter_mut().zip(val_map.iter()) {
                 *dst = src;
             }
             let mut aliases = { alloc::vec::Vec::new() };
-            let mut local_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+            let mut local_fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
             for (k, &arg) in edge_args.iter().enumerate() {
                 match arg {
                     EmitVal::New(v) => set_at(&mut local_map, h_params.start + k, v),
@@ -2393,7 +2393,8 @@ fn rewrite_rotation(view: View<'_>, plan: &RotatePlan) -> Result<Func, SimplifyE
                 EmitVal::Pending(old_v)
             };
             let br_cond = resolve_local(plan.cond_v);
-            let mut br_exit_args: GuardedVec<EmitVal> = scratch_vec(exit_count);
+            let mut br_exit_args: alloc::vec::Vec<EmitVal> =
+                alloc::vec::Vec::with_capacity(exit_count);
             for &arg in exit_args {
                 {
                     br_exit_args.push(resolve_local(arg))
@@ -2433,11 +2434,11 @@ fn rewrite_rotation(view: View<'_>, plan: &RotatePlan) -> Result<Func, SimplifyE
             forward_fixups_with_aliases(&mut local_fixups, &aliases, target_fixups);
         };
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut body_hp = scratch_filled(n_params, NONE);
-    let mut exit_hp = scratch_filled(n_params, NONE);
-    let mut loop_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
-    let mut outer_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut body_hp = alloc::vec![NONE; n_params];
+    let mut exit_hp = alloc::vec![NONE; n_params];
+    let mut loop_fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
+    let mut outer_fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     for b in 0..blocks {
         let bu = to_u32(b);
         let is_in_loop = plan.in_loop.contains_key(&bu) && bu != plan.header;
@@ -2514,7 +2515,8 @@ fn rewrite_rotation(view: View<'_>, plan: &RotatePlan) -> Result<Func, SimplifyE
                                 what: "truncated rotation then arguments",
                             },
                         )?;
-                    let mut t_args: GuardedVec<EmitVal> = scratch_vec(args.len());
+                    let mut t_args: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(args.len());
                     for &arg in args {
                         {
                             t_args.push(EmitVal::resolve(&val_map, arg))

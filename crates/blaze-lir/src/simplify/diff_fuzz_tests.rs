@@ -20,7 +20,7 @@ use super::{
     AegraphOpts, BceHoistOpts, MachEGraphOpts, SimplifyError, SuperoptOpts, aegraph_optimize,
     apply_semantic_proofs, dead, eliminate_redundant_checks, hoist_loop_bounds_checks,
     hoist_loop_invariants, if_convert, optimize_mach_egraph, optimize_memssa, propagate,
-    rotate_loops, scalar_replace, scratch_vec, superopt_a64, thread_jumps, unroll_scalar_loops,
+    rotate_loops, scalar_replace, superopt_a64, thread_jumps, unroll_scalar_loops,
 };
 use crate::tests::{must_ok, must_ok_msg};
 use crate::{
@@ -654,9 +654,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func {
         b.store(Flags::NONE, zero64, pb, 8, MemAttrs::aligned(3));
     }
 
-    let mut pool64 = scratch_vec(0);
-    let mut pool32 = scratch_vec(0);
-    let mut pool1 = scratch_vec(0);
+    let mut pool64 = alloc::vec::Vec::with_capacity(0);
+    let mut pool32 = alloc::vec::Vec::with_capacity(0);
+    let mut pool1 = alloc::vec::Vec::with_capacity(0);
     {
         pool64.push(n)
     };
@@ -994,8 +994,8 @@ fn gen_float_func(tape: &Tape) -> Func {
     let fb = b.param(Ty::F64);
     let fc32 = b.param(Ty::F32);
 
-    let mut pf64 = scratch_vec(0);
-    let mut pf32 = scratch_vec(0);
+    let mut pf64 = alloc::vec::Vec::with_capacity(0);
+    let mut pf32 = alloc::vec::Vec::with_capacity(0);
     let mut acc_bits = b.iconst(Ty::I64, 0);
     {
         pf64.push(fa)

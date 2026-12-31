@@ -559,8 +559,8 @@ fn monomorphic_targets(
     view: View<'_>,
     callee: crate::func::RefId,
     hit_percent: u8,
-) -> crate::GuardedVec<IndirectTarget> {
-    let mut targets = super::scratch_vec(0);
+) -> alloc::vec::Vec<IndirectTarget> {
+    let mut targets = alloc::vec::Vec::with_capacity(0);
     for inst in 0..view.len() {
         if view.op(inst) == Op::CallIndirect {
             let at = crate::index(view.data[inst]);
@@ -824,7 +824,7 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
     let view = rpo_func.view();
     let nb = view.blocks();
     let order = core::iter::once(0usize).chain((1..nb).rev());
-    let mut blk_map = crate::guard_filled(nb, 0u32);
+    let mut blk_map = alloc::vec![0u32; nb];
     for (new_b, old_b) in order.clone().enumerate() {
         blk_map[old_b] = crate::low32(new_b);
     }
@@ -838,8 +838,8 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
     non_rpo.locs.clear();
     non_rpo.block_starts.clear();
     non_rpo.block_kinds.clear();
-    let mut val_map = crate::guard_filled(view.len(), super::dce::NONE);
-    let mut fixups = super::scratch_vec(0);
+    let mut val_map = alloc::vec![super::dce::NONE; view.len()];
+    let mut fixups = alloc::vec::Vec::with_capacity(0);
     for old_b in order {
         non_rpo.block_starts.push(crate::low32(non_rpo.ops.len()));
         non_rpo.block_kinds.push(view.block_kinds[old_b]);

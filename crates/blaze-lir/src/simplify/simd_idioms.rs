@@ -154,7 +154,7 @@ fn push_load_emit(
     ptr: EmitVal,
     off: i32,
     attr: u32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let idx = to_u32(func.extra.len());
     push_emit_val(func, ptr, fixups);
@@ -294,15 +294,15 @@ enum Escapes {
 }
 
 struct CfgInfo {
-    inst_block: crate::GuardedVec<u32>,
-    escapes: crate::GuardedVec<Escapes>,
+    inst_block: alloc::vec::Vec<u32>,
+    escapes: alloc::vec::Vec<Escapes>,
     cfg: CfgAnalysis,
 }
 
 fn build_cfg_info(view: &View<'_>) -> Result<CfgInfo, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
-    let mut inst_block = super::scratch_filled(len, 0u32);
+    let mut inst_block = alloc::vec![0u32; len];
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         for inst in view.block(Block(b_u32)) {
@@ -310,7 +310,7 @@ fn build_cfg_info(view: &View<'_>) -> Result<CfgInfo, SimplifyError> {
         }
     }
     // Finish the owner map before indexing uses, including forward references.
-    let mut escapes = super::scratch_filled(blocks, Escapes::None);
+    let mut escapes = alloc::vec![Escapes::None; blocks];
     for inst in 0..len {
         let user = at(&inst_block, inst);
         let mut invalid_owner = false;
@@ -791,7 +791,7 @@ fn emit_offset_base(
     func: &mut Func,
     base: EmitVal,
     off: i32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> EmitVal {
     if off == 0 {
         base
@@ -843,7 +843,7 @@ struct VectorExit<'a> {
 
 fn emit_tail_jump(
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
     exit: &VectorExit<'_>,
     mut iv_done: u32,
     mut acc_done: u32,
@@ -1273,7 +1273,7 @@ fn apply_lut_plan(view: &View<'_>, plan: LutPlan) -> Result<Func, SimplifyError>
     };
     let vtail_blk = if needs_vtail { to_u32(cursor) } else { NONE };
 
-    let mut blk_map = super::scratch_vec::<u32>(blocks);
+    let mut blk_map = alloc::vec::Vec::<u32>::with_capacity(blocks);
     for b in 0..blocks {
         {
             blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) })
@@ -1302,8 +1302,8 @@ fn apply_lut_plan(view: &View<'_>, plan: LutPlan) -> Result<Func, SimplifyError>
         None
     };
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -2006,7 +2006,7 @@ fn apply_dotprod_plan(view: &View<'_>, plan: DotProdPlan) -> Result<Func, Simpli
     cursor += 1;
     let vtail_blk = if needs_vtail { to_u32(cursor) } else { NONE };
 
-    let mut blk_map = super::scratch_vec(blocks);
+    let mut blk_map = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         {
             blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) })
@@ -2024,8 +2024,8 @@ fn apply_dotprod_plan(view: &View<'_>, plan: DotProdPlan) -> Result<Func, Simpli
     };
     let dot_id = ensure_intrinsic(&mut func, dot_name, &[v4i32, v16i8, v16i8], v4i32);
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -2434,7 +2434,7 @@ struct DiamondRewrite {
     max_op: Op,
     need_min: bool,
     need_max: bool,
-    args: crate::GuardedVec<DiamondArg>,
+    args: alloc::vec::Vec<DiamondArg>,
 }
 
 /// Resolves a branch target `(blk, args_start, args_len)` through at most one empty trampoline
@@ -2511,7 +2511,7 @@ fn match_compare_swap_diamond(view: &View<'_>, cfg: &CfgInfo, blk: u32) -> Optio
     if core::alloc::Layout::array::<DiamondArg>(t_n).is_err() {
         return None;
     }
-    let mut args = super::scratch_vec(t_n);
+    let mut args = alloc::vec::Vec::with_capacity(t_n);
     let mut need_min = false;
     let mut need_max = false;
     for (&tv, &fv) in true_args.iter().zip(false_args) {
@@ -2569,8 +2569,8 @@ pub fn lower_sorting_networks(view: View<'_>) -> Result<SimdIdiomOutput, Simplif
     let cfg = build_cfg_info(&view)?;
 
     // 1. Detect `Select(Icmp(ord, a, b), a, b)` / `Select(Icmp(ord, a, b), b, a)` rewrites.
-    let mut sel_rewrites = super::scratch_filled(len, None::<SelectRewrite>);
-    let mut sel_pairs = super::scratch_vec::<(u32, u32, bool)>(0);
+    let mut sel_rewrites = alloc::vec![None::<SelectRewrite>; len];
+    let mut sel_pairs = alloc::vec::Vec::<(u32, u32, bool)>::with_capacity(0);
     for inst in 0..len {
         if view.op(inst) != Op::Select {
             continue;
@@ -2624,7 +2624,7 @@ pub fn lower_sorting_networks(view: View<'_>) -> Result<SimdIdiomOutput, Simplif
             what: "sorting network block table too large",
         });
     };
-    let mut diamond_rewrites = super::scratch_vec::<Option<DiamondRewrite>>(blocks);
+    let mut diamond_rewrites = alloc::vec::Vec::<Option<DiamondRewrite>>::with_capacity(blocks);
     let mut diamond_swaps = 0u32;
     for b in 0..blocks {
         let plan = match_compare_swap_diamond(&view, &cfg, to_u32(b));
@@ -2644,8 +2644,8 @@ pub fn lower_sorting_networks(view: View<'_>) -> Result<SimdIdiomOutput, Simplif
     let mut func = view.to_func_in();
     clear_code_columns(&mut func);
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -3067,8 +3067,8 @@ fn match_crc_byte(view: &View<'_>, mut state: Value, replaced: &[u32]) -> Option
 pub fn lower_crc_unrolled(func: &mut Func) -> bool {
     let view = func.view();
     let _unused = *func.allocator();
-    let mut plans = super::scratch_vec(0);
-    let mut map = super::scratch_vec(0);
+    let mut plans = alloc::vec::Vec::with_capacity(0);
+    let mut map = alloc::vec::Vec::with_capacity(0);
     for i in 0..view.len() {
         if !matches!(view.op(i), Op::Xor | Op::Select) {
             continue;
@@ -3077,7 +3077,7 @@ pub fn lower_crc_unrolled(func: &mut Func) -> bool {
             continue;
         };
         if map.is_empty() {
-            map = super::scratch_filled(view.len(), 0u32);
+            map = alloc::vec![0u32; view.len()];
         }
         // Mark the end of each non-overlapping byte. Count the call itself plus
         // a zero byte or an existing operand. For i64 both arguments require
@@ -3827,7 +3827,7 @@ struct CrcEmitCtx {
 fn emit_verify_and_fast_crc_path(
     func: &mut Func,
     val_map: &[u32],
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
     ctx: CrcEmitCtx,
     base_blk: u32,
     crc_b_id: IntrinsicId,
@@ -4035,7 +4035,7 @@ fn apply_crc32_plan(view: &View<'_>, plan: Crc32Plan) -> Result<Func, SimplifyEr
     let verify_ieee_base = to_u32(insert_at + 3);
     let verify_cast_base = to_u32(insert_at + 10);
 
-    let mut blk_map = super::scratch_vec(blocks);
+    let mut blk_map = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         {
             blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + CRC32_EXTRA_BLOCKS) })
@@ -4055,8 +4055,8 @@ fn apply_crc32_plan(view: &View<'_>, plan: Crc32Plan) -> Result<Func, SimplifyEr
     let crc32cx_id =
         ensure_intrinsic(&mut func, A64_CRC32CX_INTRINSIC, &[Ty::I32, Ty::I64], Ty::I32);
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     let mut promoted_crc = NONE;
 
     for b in 0..blocks {
@@ -4114,13 +4114,13 @@ fn apply_crc32_plan(view: &View<'_>, plan: Crc32Plan) -> Result<Func, SimplifyEr
             let [stay0, stay1] = ordered_crc_header_args(plan.iv_pos, iv_next_m, crc_next_m);
             let br_idx = to_u32(func.extra.len());
             push_mapped_extra(&mut func, &val_map, raw_cond, &mut fixups);
-            let emit_stay = |func: &mut Func, fixups: &mut crate::GuardedVec<ValFixup>| {
+            let emit_stay = |func: &mut Func, fixups: &mut alloc::vec::Vec<ValFixup>| {
                 func.extra.push(orig_hdr_new);
                 func.extra.push(2);
                 push_emit_val(func, stay0, fixups);
                 push_emit_val(func, stay1, fixups);
             };
-            let emit_exit = |func: &mut Func, fixups: &mut crate::GuardedVec<ValFixup>| {
+            let emit_exit = |func: &mut Func, fixups: &mut alloc::vec::Vec<ValFixup>| {
                 func.extra.push(orig_exit_new);
                 func.extra.push(to_u32(plan.single_exit_argc + 1));
                 for k in 0..plan.single_exit_argc {
@@ -5403,7 +5403,7 @@ mod tests {
     }
 
     fn eval_crc32_func(callee: View<'_>, bytes: &[u8], align_off: usize) -> u32 {
-        let mut padded = super::super::scratch_vec::<u8>(align_off + bytes.len().max(1));
+        let mut padded = alloc::vec::Vec::<u8>::with_capacity(align_off + bytes.len().max(1));
         for _ in 0..align_off {
             {
                 padded.push(0xAA)

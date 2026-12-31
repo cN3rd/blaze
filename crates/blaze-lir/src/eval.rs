@@ -188,21 +188,21 @@ impl core::error::Error for EvalError {
 /// every frame's slots, and the callers waiting on a call.
 struct Run<'a> {
     view: View<'a>,
-    values: crate::GuardedVec<Option<Val>>,
+    values: alloc::vec::Vec<Option<Val>>,
     /// Every open frame's stack slots (eval/memory.rs).
     memory: Memory,
     /// The id of the running frame's slot 0 in `memory`.
     base: u32,
     /// The values of the calls that returned several, which a `Val::Tuple` names; kept for
     /// the run, bounded by its fuel.
-    tuples: crate::GuardedVec<Val>,
+    tuples: alloc::vec::Vec<Val>,
 
     /// The running body, as `bodies` names it.
     body: BodyId,
     /// Cache the proof with the exact immutable view it covers.
-    verified: crate::GuardedVec<(BodyId, crate::Verified<'a>)>,
+    verified: alloc::vec::Vec<(BodyId, crate::Verified<'a>)>,
     /// The callers waiting on a call, the innermost last: fewer than `calls::MAX_DEPTH`.
-    frames: crate::GuardedVec<calls::Frame<'a>>,
+    frames: alloc::vec::Vec<calls::Frame<'a>>,
     /// What a direct `call` runs.
     bodies: &'a dyn Bodies,
 }
@@ -597,11 +597,7 @@ impl Run<'_> {
             Op::Return => {
                 let values = o.values();
                 let mut out = Vec::new();
-                out.try_reserve_exact(values.len()).map_err(|cause| EvalError::Allocation {
-                    inst,
-                    op,
-                    cause,
-                })?;
+                out.reserve_exact(values.len());
                 for value in values.iter() {
                     let result = self.get(inst, value)?;
                     if self.frames.is_empty() && matches!(result, Val::Tuple { .. }) {
@@ -682,12 +678,8 @@ impl Run<'_> {
                 what: "a target given another number of arguments than its parameters",
             });
         }
-        let mut args = crate::guard_vec(alloc::vec::Vec::new());
-        args.try_reserve_exact(to.args.len()).map_err(|cause| EvalError::Allocation {
-            inst,
-            op: self.view.op(inst),
-            cause,
-        })?;
+        let mut args = alloc::vec::Vec::new();
+        args.reserve_exact(to.args.len());
         for value in to.args.iter() {
             args.push(self.get(inst, value)?);
         }

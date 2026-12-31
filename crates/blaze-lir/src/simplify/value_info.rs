@@ -4748,7 +4748,6 @@ impl<'id> ValueInfo<'id> {
 #[cfg(test)]
 mod tests {
     use crate::simplify::must_ok;
-    use crate::{GuardedVec, simplify::scratch_vec};
 
     use super::{
         ConstRange, KnownBits, ValFact, ValueInfo, eval_icmp_facts, eval_op_fact, width_mask,
@@ -5159,7 +5158,7 @@ mod tests {
 
         // Representative 4-bit abstract facts covering constants, ranges, bitmasks, sign splits,
         // and full unknown.
-        let mut facts = scratch_vec(0);
+        let mut facts = alloc::vec::Vec::with_capacity(0);
         for c in 0..16u128 {
             {
                 facts.push(ValFact::constant(c, m))
@@ -5566,7 +5565,9 @@ mod tests {
     fn linear_work_on_256_way_switch_and_deep_diamond_cfg() {
         use crate::{Func, Value};
 
-        fn build_switch_cfg(k: usize) -> (Func, Block, GuardedVec<Block>, Value, Value, Value) {
+        fn build_switch_cfg(
+            k: usize,
+        ) -> (Func, Block, alloc::vec::Vec<Block>, Value, Value, Value) {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,
@@ -5576,7 +5577,7 @@ mod tests {
             );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
-            let mut case_blks = scratch_vec(k);
+            let mut case_blks = alloc::vec::Vec::with_capacity(k);
             for _ in 0..k {
                 {
                     case_blks.push(b.create_block(BlockKind::Normal))
@@ -5597,7 +5598,7 @@ mod tests {
             let d3 = b.binary(Op::Add, Flags::NONE, d2, d1);
             let d4 = b.binary(Op::Add, Flags::NONE, d3, d2);
             let d5 = b.binary(Op::Add, Flags::NONE, d4, d3);
-            let mut cases = scratch_vec(k);
+            let mut cases = alloc::vec::Vec::with_capacity(k);
             for (i, &cb) in case_blks.iter().enumerate() {
                 let cv = u128::try_from(i).unwrap_or(0);
                 {
@@ -5640,9 +5641,9 @@ mod tests {
             );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
-            let mut heads = scratch_vec(depth + 1);
-            let mut lefts = scratch_vec(depth);
-            let mut rights = scratch_vec(depth);
+            let mut heads = alloc::vec::Vec::with_capacity(depth + 1);
+            let mut lefts = alloc::vec::Vec::with_capacity(depth);
+            let mut rights = alloc::vec::Vec::with_capacity(depth);
             for _ in 0..depth {
                 {
                     heads.push(b.create_block(BlockKind::Normal))

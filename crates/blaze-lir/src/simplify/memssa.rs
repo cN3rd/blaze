@@ -28,8 +28,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, bounded loops (Rule 18).
 
-use super::{scratch_filled, scratch_vec};
-use crate::GuardedVec;
 use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -545,7 +543,7 @@ impl AliasAnalysis {
         let nslots = view.slots.len();
         let len = view.len();
         let nparams = if view.blocks() > 0 { view.params(Block(0)).len() } else { 0 };
-        let mut slot_escape = scratch_filled(nslots, SlotEscape::NonEscaping);
+        let mut slot_escape = alloc::vec![SlotEscape::NonEscaping; nslots];
         // GPU `WorkgroupShared` slots are shared across workgroup lanes, never lane-private.
         for (s, rec) in view.slots.iter().enumerate() {
             if crate::func::SlotKind::from_byte(rec.kind)
@@ -554,13 +552,13 @@ impl AliasAnalysis {
                 set_at(&mut slot_escape, s, SlotEscape::Escaped);
             }
         }
-        let mut val_base = scratch_filled(len, BaseObj::Unknown);
-        let mut val_slot = scratch_filled(len, NONE);
-        let mut val_off = scratch_filled(len, 0i64);
-        let mut val_off_known = scratch_filled(len, false);
-        let mut param_protected = scratch_filled(nparams, false);
-        let mut param_readonly = scratch_filled(nparams, false);
-        let mut param_non_escaping = scratch_filled(nparams, false);
+        let mut val_base = alloc::vec![BaseObj::Unknown; len];
+        let mut val_slot = alloc::vec![NONE; len];
+        let mut val_off = alloc::vec![0i64; len];
+        let mut val_off_known = alloc::vec![false; len];
+        let mut param_protected = alloc::vec![false; nparams];
+        let mut param_readonly = alloc::vec![false; nparams];
+        let mut param_non_escaping = alloc::vec![false; nparams];
 
         // Seed entry parameter pointer provenance with `ParamFactsRec::NOALIAS` / `READONLY`.
         if view.blocks() > 0 {
@@ -818,15 +816,15 @@ impl AliasAnalysis {
 
         Self {
             ptr_bits: view.head.ptr_bits,
-            slot_escape: slot_escape.into_inner(),
-            val_base: val_base.into_inner(),
-            val_slot: val_slot.into_inner(),
-            val_off: val_off.into_inner(),
-            val_off_known: val_off_known.into_inner(),
+            slot_escape: slot_escape,
+            val_base: val_base,
+            val_slot: val_slot,
+            val_off: val_off,
+            val_off_known: val_off_known,
             non_escaping_count,
-            param_protected: param_protected.into_inner(),
-            param_readonly: param_readonly.into_inner(),
-            param_non_escaping: param_non_escaping.into_inner(),
+            param_protected: param_protected,
+            param_readonly: param_readonly,
+            param_non_escaping: param_non_escaping,
         }
     }
 
@@ -1348,7 +1346,7 @@ enum OpaqueLoop {
 
 struct CfgInfo {
     /// Per instruction: owning block id.
-    inst_block: GuardedVec<u32>,
+    inst_block: alloc::vec::Vec<u32>,
     /// Canonical flat CSR CFG + dominators.
     graph: CfgAnalysis,
     /// Loop header & irreducibility classification.
@@ -1987,7 +1985,7 @@ fn forward_loads_memssa(
     }
 
     // Map each non-escaping slot to a compact index `0..ne_count` for SoA per-block version matrix.
-    let mut slot_to_ne = scratch_filled(nslots, NONE);
+    let mut slot_to_ne = alloc::vec![NONE; nslots];
     let mut ne_to_slot = { alloc::vec::Vec::with_capacity(alias.non_escaping_count) };
     // Bound both exit versions and phi operands. Above budget keep local
     // forwarding, but never build a per-slot version graph at joins.
@@ -2008,29 +2006,29 @@ fn forward_loads_memssa(
     let ne_count = ne_to_slot.len();
 
     let mut graph = MemSsaGraph::new();
-    let mut rewrites = scratch_filled(len, LoadRewrite::Keep);
+    let mut rewrites = alloc::vec![LoadRewrite::Keep; len];
     let mut forwarded = 0u32;
 
     // Per-block exit memory versions (SoA) and flat arena of exit `ActiveWrite` snapshots.
-    let mut block_exit_heap = scratch_filled(blocks, MemVersion::LIVE_ON_ENTRY);
+    let mut block_exit_heap = alloc::vec![MemVersion::LIVE_ON_ENTRY; blocks];
     let mut block_exit_slot = if track_cross_block_slots {
-        scratch_filled(blocks.saturating_mul(ne_count), MemVersion::LIVE_ON_ENTRY)
+        alloc::vec![MemVersion::LIVE_ON_ENTRY; blocks.saturating_mul(ne_count)]
     } else {
-        scratch_vec(0)
+        alloc::vec::Vec::with_capacity(0)
     };
     let mut exit_write_pool = { alloc::vec::Vec::<ActiveWrite>::new() };
-    let mut exit_write_start = scratch_filled(blocks, 0u32);
-    let mut exit_write_len = scratch_filled(blocks, 0u32);
-    let mut block_done = scratch_filled(blocks, false);
+    let mut exit_write_start = alloc::vec![0u32; blocks];
+    let mut exit_write_len = alloc::vec![0u32; blocks];
+    let mut block_done = alloc::vec![false; blocks];
 
     // Scratch buffers reused across blocks (zero per-block heap churn).
     let mut cur_writes = { alloc::vec::Vec::with_capacity(32) };
-    let mut cur_slot_ver = scratch_filled(ne_count, MemVersion::LIVE_ON_ENTRY);
+    let mut cur_slot_ver = alloc::vec![MemVersion::LIVE_ON_ENTRY; ne_count];
     let mut phi_scratch = { alloc::vec::Vec::new() };
-    let mut loop_in_scratch = scratch_filled(blocks, false);
+    let mut loop_in_scratch = alloc::vec![false; blocks];
     let mut loop_body_scratch = { alloc::vec::Vec::new() };
-    let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS);
-    let mut loop_mod_slot = scratch_filled(nslots, NONE);
+    let mut visits_left = alloc::vec![MAX_LOOP_VISITS; blocks];
+    let mut loop_mod_slot = alloc::vec![NONE; nslots];
     let mut loop_heap_stores = { alloc::vec::Vec::new() };
     let mut loop_heap_bulk_bases = { alloc::vec::Vec::new() };
     let mut loop_clobbered_escaped = { alloc::vec::Vec::new() };
@@ -2901,7 +2899,7 @@ fn forward_loads_memssa(
     }
 
     // Pass 1a: precompute exact old->new instruction index for all emitted instructions.
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_idx: usize = 0;
     for inst in 0..len {
         let rw = rewrites.get(inst).copied().unwrap_or(LoadRewrite::Keep);
@@ -3152,7 +3150,7 @@ fn eliminate_dead_stores_memssa(
     let nslots = view.slots.len();
 
     // Scan all reads of local stack slots (`Load`, `Memcpy`/`Memmove` `src`).
-    let mut slot_read = scratch_filled(nslots, false);
+    let mut slot_read = alloc::vec![false; nslots];
     for inst in 0..len {
         let role = view.op(inst).memory_role();
         let index = if role == MemoryRole::Load {
@@ -3168,11 +3166,11 @@ fn eliminate_dead_stores_memssa(
         }
     }
 
-    let mut kill = scratch_filled(len, false);
+    let mut kill = alloc::vec![false; len];
     let mut killed_count = 0u32;
     let mut killed_ivs = { alloc::vec::Vec::with_capacity(16) };
     // Tag overrides by block so untouched slots cost nothing at block entry.
-    let mut slot_live_after = scratch_filled(nslots, (NONE, false));
+    let mut slot_live_after = alloc::vec![(NONE, false); nslots];
 
     for b in 0..blocks {
         killed_ivs.clear();
@@ -3437,7 +3435,7 @@ fn eliminate_dead_stores_memssa(
         return Ok((None, 0));
     }
 
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_idx: usize = 0;
     for inst in 0..len {
         if !at_bool(&kill, inst) {
@@ -3607,18 +3605,18 @@ fn hoist_invariant_loads_ssa(
         return Ok((None, 0));
     }
 
-    let mut hoist_to = scratch_filled(len, NONE);
+    let mut hoist_to = alloc::vec![NONE; len];
     // `(preheader_block, rpo_idx[orig_block], orig_inst)` preserves strict SSA dominance order.
-    let mut hoisted_insts = scratch_vec(0);
+    let mut hoisted_insts = alloc::vec::Vec::with_capacity(0);
     let mut total_hoisted = 0u32;
 
-    let mut in_loop = scratch_filled(blocks, false);
+    let mut in_loop = alloc::vec![false; blocks];
     let mut body = { alloc::vec::Vec::new() };
-    let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS);
+    let mut visits_left = alloc::vec![MAX_LOOP_VISITS; blocks];
     let mut store_locs = { alloc::vec::Vec::new() };
     let mut bulk_dst_bases = { alloc::vec::Vec::new() };
-    let mut clobbered_slots = scratch_filled(view.slots.len(), NONE);
-    let mut reached = scratch_filled(len, NONE);
+    let mut clobbered_slots = alloc::vec![NONE; view.slots.len()];
+    let mut reached = alloc::vec![NONE; len];
     // Bound pairwise disjointness proofs across the function. Reserve the
     // full comparison cost before attempting a load, never infer no-alias
     // from a partial scan.
@@ -3838,7 +3836,7 @@ fn hoist_invariant_loads_ssa(
     hoisted_insts.sort_unstable();
 
     // Pass 1: precompute exact old->new instruction index map (layout-order independent).
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_idx: usize = 0;
     for b in 0..blocks {
         let b32 = to_u32(b);
@@ -4100,7 +4098,7 @@ fn reject_blocked_temp_copies(
     let has_protected_source = view.blocks() > 0
         && view.params(Block(0)).any(|p| protected_entry_bytes(view, to_u32(p), 1, 0));
     let alias = has_protected_source.then(|| AliasAnalysis::analyze(view));
-    let mut lifetime = scratch_filled(writers.len(), 0u32);
+    let mut lifetime = alloc::vec![0u32; writers.len()];
     let mut last_reset = 0u32;
     let mut barrier = 0u32;
     let mut next = 0usize;
@@ -4172,7 +4170,7 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
         return Ok(None);
     }
 
-    let mut slot_addr_of = scratch_filled(len, NONE);
+    let mut slot_addr_of = alloc::vec![NONE; len];
     for inst in 0..len {
         if view.op(inst) == Op::SlotAddr {
             set_at(&mut slot_addr_of, inst, at_u32(view.data, inst));
@@ -4180,7 +4178,7 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
     }
 
     let blocks = view.blocks();
-    let mut block_of = scratch_filled(len, 0u32);
+    let mut block_of = alloc::vec![0u32; len];
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -4188,7 +4186,7 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
         }
     }
 
-    let mut ineligible = scratch_filled(nslots, false);
+    let mut ineligible = alloc::vec![false; nslots];
     for (s, rec) in view.slots.iter().enumerate() {
         if crate::func::SlotKind::from_byte(rec.kind)
             == Some(crate::func::SlotKind::WorkgroupShared)
@@ -4196,8 +4194,8 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
             set_at(&mut ineligible, s, true);
         }
     }
-    let mut writers = scratch_filled(nslots, TempWriterKind::None);
-    let mut readers = scratch_vec(0);
+    let mut writers = alloc::vec![TempWriterKind::None; nslots];
+    let mut readers = alloc::vec::Vec::with_capacity(0);
 
     for inst in 0..len {
         let op = view.op(inst);
@@ -4329,12 +4327,12 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
     reject_blocked_temp_copies(&view, &block_of, &writers, &readers, &mut ineligible);
     // Preserve instruction order within each slot without sorting the readers
     // or searching the full reader list for every slot.
-    let mut offsets = scratch_filled(nslots.saturating_add(1), 0u32);
-    let mut grouped = scratch_vec(0);
+    let mut offsets = alloc::vec![0u32; nslots.saturating_add(1)];
+    let mut grouped = alloc::vec::Vec::with_capacity(0);
     if let Some(&first) = readers.first() {
         if !crate::cfg::build_csr(
             &mut offsets,
-            &mut *grouped,
+            &mut grouped,
             |rows, n| rows.resize(n, first),
             |emit| {
                 for &reader in readers.iter() {
@@ -4348,11 +4346,11 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
             });
         }
     }
-    readers.free();
+    drop(readers);
 
-    let mut rewrites = scratch_filled(len, TempCopyRewrite::Keep);
-    let mut inst_touched = scratch_filled(len, false);
-    let mut slot_eliminated = scratch_filled(nslots, false);
+    let mut rewrites = alloc::vec![TempCopyRewrite::Keep; len];
+    let mut inst_touched = alloc::vec![false; len];
+    let mut slot_eliminated = alloc::vec![false; nslots];
     let mut eliminated_count = 0u32;
 
     for s in 0..nslots {
@@ -4523,7 +4521,7 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
         }
     }
 
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_idx: usize = 0;
     for inst in 0..len {
         if rewrites.get(inst).copied().unwrap_or(TempCopyRewrite::Keep) != TempCopyRewrite::Delete {
@@ -4545,7 +4543,7 @@ fn eliminate_temp_bulk_copies_round(view: View<'_>) -> Result<Option<(Func, u32)
     func.slots.clear();
     func.variables.clear();
 
-    let mut slot_row = scratch_filled(nslots, NONE);
+    let mut slot_row = alloc::vec![NONE; nslots];
     for (s, rec) in view.slots.iter().enumerate() {
         if !at_bool(&slot_eliminated, s) {
             set_at(&mut slot_row, s, to_u32(func.slots.len()));
@@ -4667,7 +4665,7 @@ fn compact_dead_slots(view: View<'_>) -> Result<Option<(Func, u32)>, SimplifyErr
         return Ok(None);
     }
 
-    let mut slot_used = scratch_filled(nslots, false);
+    let mut slot_used = alloc::vec![false; nslots];
     for inst in 0..len {
         if view.op(inst) == Op::SlotAddr {
             set_at(&mut slot_used, to_idx(at_u32(view.data, inst)), true);
@@ -4684,7 +4682,7 @@ fn compact_dead_slots(view: View<'_>) -> Result<Option<(Func, u32)>, SimplifyErr
         return Ok(None);
     }
 
-    let mut drop_inst = scratch_filled(len, false);
+    let mut drop_inst = alloc::vec![false; len];
     for inst in 0..len {
         if matches!(view.op(inst), Op::SlotLive | Op::SlotDead)
             && !at_bool(&slot_used, to_idx(at_u32(view.data, inst)))
@@ -4693,7 +4691,7 @@ fn compact_dead_slots(view: View<'_>) -> Result<Option<(Func, u32)>, SimplifyErr
         }
     }
 
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_idx: usize = 0;
     for inst in 0..len {
         if !at_bool(&drop_inst, inst) {
@@ -4715,7 +4713,7 @@ fn compact_dead_slots(view: View<'_>) -> Result<Option<(Func, u32)>, SimplifyErr
     func.slots.clear();
     func.variables.clear();
 
-    let mut slot_row = scratch_filled(nslots, NONE);
+    let mut slot_row = alloc::vec![NONE; nslots];
     for (s, rec) in view.slots.iter().enumerate() {
         if at_bool(&slot_used, s) {
             set_at(&mut slot_row, s, to_u32(func.slots.len()));
@@ -4808,9 +4806,9 @@ struct SlotAccess {
 }
 
 struct SlotFields {
-    accesses: GuardedVec<SlotAccess>,
+    accesses: alloc::vec::Vec<SlotAccess>,
     /// Maximum exclusive end through each access, reset at slot boundaries.
-    prefix_ends: GuardedVec<i64>,
+    prefix_ends: alloc::vec::Vec<i64>,
 }
 
 #[inline]
@@ -4847,7 +4845,7 @@ fn field_copy_ty_bytes(ty: Ty, ptr_bits: u32) -> Option<i64> {
 }
 
 fn collect_slot_fields(view: &View<'_>) -> SlotFields {
-    let mut accesses = scratch_vec(0);
+    let mut accesses = alloc::vec::Vec::with_capacity(0);
     let ptr_bits = view.head.ptr_bits;
     let len = view.len();
     for inst in 0..len {
@@ -4934,7 +4932,7 @@ fn collect_slot_fields(view: &View<'_>) -> SlotFields {
         }
         accesses.truncate(write);
     }
-    let mut prefix_ends = scratch_vec(accesses.len());
+    let mut prefix_ends = alloc::vec::Vec::with_capacity(accesses.len());
     let mut slot = NONE;
     let mut max_end = i64::MIN;
     for acc in accesses.iter() {
@@ -5069,12 +5067,15 @@ pub fn scalarize_small_memops(view: View<'_>) -> Result<Option<Func>, SimplifyEr
     let slot_fields = if has_slot_candidate {
         collect_slot_fields(&work_view)
     } else {
-        SlotFields { accesses: scratch_vec(0), prefix_ends: scratch_vec(0) }
+        SlotFields {
+            accesses: alloc::vec::Vec::with_capacity(0),
+            prefix_ends: alloc::vec::Vec::with_capacity(0),
+        }
     };
 
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_idx: usize = 0;
-    let mut plans = scratch_vec(0);
+    let mut plans = alloc::vec::Vec::with_capacity(0);
     for inst in 0..len {
         if let Some(plan) = small_memop_plan(&work_view, inst, &slot_fields) {
             let expanded = usize::from(plan.len).saturating_mul(2);

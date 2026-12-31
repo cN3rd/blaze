@@ -199,9 +199,9 @@ pub(super) fn for_each_operand_use(view: &View<'_>, inst: usize, mut f: impl FnM
 
 /// Per block, whether an edge path from the entry reaches it; a terminator with a `jump`
 /// choice (`jump[inst] != NONE`) has only that target as an edge. A work list.
-pub(super) fn reachable(view: &View<'_>, jump: &[u32]) -> crate::GuardedVec<bool> {
-    let mut seen = super::scratch_filled(view.blocks(), false);
-    let mut work = super::scratch_vec(view.blocks());
+pub(super) fn reachable(view: &View<'_>, jump: &[u32]) -> alloc::vec::Vec<bool> {
+    let mut seen = alloc::vec![false; view.blocks()];
+    let mut work = alloc::vec::Vec::with_capacity(view.blocks());
     let Some(entry) = seen.first_mut() else { return seen };
     *entry = true;
     work.push(0);
@@ -229,11 +229,11 @@ pub(super) fn reachable(view: &View<'_>, jump: &[u32]) -> crate::GuardedVec<bool
 /// The edges into each block from the reached blocks, as their arguments' places in `extra`
 /// (CSR), and whether every such edge is a target with arguments.
 pub(crate) struct Incoming {
-    starts: crate::GuardedVec<u32>,
-    args: crate::GuardedVec<u32>,
+    starts: alloc::vec::Vec<u32>,
+    args: alloc::vec::Vec<u32>,
     /// Per block: every edge into it is a target with arguments, and it is not the entry: its
     /// parameters may be dropped with their arguments.
-    pub(crate) targets_only: crate::GuardedVec<bool>,
+    pub(crate) targets_only: alloc::vec::Vec<bool>,
 }
 
 impl Incoming {
@@ -263,48 +263,37 @@ pub(crate) fn incoming(
             what: "incoming edge offsets exceed allocation range",
         });
     }
-    let mut starts = crate::guard_vec(
-        ({
-            {
-                let item = 0u32;
-                let len = offsets;
-                let mut out = alloc::vec::Vec::new();
-                out.try_reserve(len).map(|()| {
-                    out.resize(len, item);
-                    out
-                })
-            }
-        })
-        .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
-    );
-    let mut args = super::scratch_vec(0);
-    let mut targets_only = crate::guard_vec(
-        ({
-            {
-                let item = true;
-                let len = blocks;
-                let mut out = alloc::vec::Vec::new();
-                out.try_reserve(len).map(|()| {
-                    out.resize(len, item);
-                    out
-                })
-            }
-        })
-        .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
-    );
+    let mut starts = ({
+        {
+            let item = 0u32;
+            let len = offsets;
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(len).map(|()| {
+                out.resize(len, item);
+                out
+            })
+        }
+    })
+    .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?;
+    let mut args = alloc::vec::Vec::with_capacity(0);
+    let mut targets_only = ({
+        {
+            let item = true;
+            let len = blocks;
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(len).map(|()| {
+                out.resize(len, item);
+                out
+            })
+        }
+    })
+    .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?;
     super::set_at(&mut targets_only, 0, false);
-    let mut allocation = Ok(());
     let mut invalid = None;
     let complete = crate::cfg::build_csr::<u32, _>(
         &mut starts,
         &mut args,
-        |v, n| {
-            // build_csr requests a final resize to zero on failure. Preserve
-            // the original refusal when it observes the missing storage.
-            if allocation.is_ok() {
-                allocation = v.try_resize(n, 0u32);
-            }
-        },
+        |v, n| v.resize(n, 0u32),
         |emit| {
             for b in 0..blocks {
                 if reached.get(b) != Some(&true) {
@@ -331,7 +320,6 @@ pub(crate) fn incoming(
             }
         },
     );
-    allocation.map_err(|cause| SimplifyError::allocation(0, "incoming edge arguments", cause))?;
     if let Some(inst) = invalid {
         return Err(SimplifyError::Refused { inst, what: "incoming edge outside the block table" });
     }
@@ -345,8 +333,8 @@ pub(crate) fn incoming(
 }
 
 /// Per instruction, its block.
-pub(super) fn scratch_owners(view: &View<'_>) -> crate::GuardedVec<u32> {
-    let mut owner = super::scratch_filled(view.len(), NONE);
+pub(super) fn scratch_owners(view: &View<'_>) -> alloc::vec::Vec<u32> {
+    let mut owner = alloc::vec![NONE; view.len()];
     for b in 0..view.blocks() {
         if let Some(slots) = owner.get_mut(view.block(Block(to_u32(b)))) {
             slots.fill(to_u32(b));
@@ -367,29 +355,29 @@ pub(super) fn constant_of(view: &View<'_>, value: u32) -> Option<u128> {
 /// What a rewrite keeps and changes: [`rebuild`]'s input.
 pub(super) struct Edit {
     /// Per block: it stays.
-    pub(super) block_kept: crate::GuardedVec<bool>,
+    pub(super) block_kept: alloc::vec::Vec<bool>,
     /// Per instruction: it stays (a parameter's arguments go with it).
-    pub(super) inst_kept: crate::GuardedVec<bool>,
+    pub(super) inst_kept: alloc::vec::Vec<bool>,
     /// Per value: the value every use of it reads instead, itself if none; never a value
     /// that itself stands for another.
-    pub(super) stands: crate::GuardedVec<u32>,
+    pub(super) stands: alloc::vec::Vec<u32>,
     /// Per instruction: the integer it becomes (an `iconst` or `iconst_wide` of its type).
-    pub(super) constant: crate::GuardedVec<Option<u128>>,
+    pub(super) constant: alloc::vec::Vec<Option<u128>>,
     /// Per instruction: [`NONE`], or for a `br` or `switch` the target ([`Edge::ordinal`])
     /// it becomes a `jump` to.
-    pub(super) jump: crate::GuardedVec<u32>,
+    pub(super) jump: alloc::vec::Vec<u32>,
     /// Per instruction: [`NONE`], or for a `call_indirect` the `RefId` (of `RefKind::Func`)
     /// it devirtualizes into a direct `call` of.
-    pub(super) devirt: crate::GuardedVec<u32>,
+    pub(super) devirt: alloc::vec::Vec<u32>,
     /// Per block: [`NONE`], or the sole-predecessor block `B` coalesced into this block across
     /// its `jump` terminator (dropping this block's `jump` and `B`'s parameters).
-    pub(super) merge_next: crate::GuardedVec<u32>,
+    pub(super) merge_next: alloc::vec::Vec<u32>,
     /// Per instruction: `Some([a, b, c])` when an `fadd(fmul(a, b), c)` with `Flags::CONTRACT`
     /// is fused into a single hardware `Op::Fma(a, b, c)`.
-    pub(super) fma_fuse: crate::GuardedVec<Option<[u32; 3]>>,
+    pub(super) fma_fuse: alloc::vec::Vec<Option<[u32; 3]>>,
     /// Per instruction: bitmask ANDed into `view.flags[inst]` (`0xFF` keeps all flags; GVN
     /// clears promise flags not shared by all merged duplicates, matching LLVM's `andIRFlags`).
-    pub(super) flags_and: crate::GuardedVec<u8>,
+    pub(super) flags_and: alloc::vec::Vec<u8>,
 }
 
 /// The function `view` with `edit` made, in `alloc`, verified.
@@ -418,7 +406,7 @@ pub(super) fn rebuild(view: View<'_>, edit: &Edit) -> Result<Func, SimplifyError
     let has_merges = edit.merge_next.iter().any(|&m| m != NONE);
     if !has_merges {
         // Fast path: kept instructions and blocks keep their order: their new numbers are their ranks.
-        let mut new_inst = super::scratch_filled(len, NONE);
+        let mut new_inst = alloc::vec![NONE; len];
         let mut next = 0u32;
         for (slot, &keep) in new_inst.iter_mut().zip(edit.inst_kept.iter()) {
             if keep {
@@ -426,7 +414,7 @@ pub(super) fn rebuild(view: View<'_>, edit: &Edit) -> Result<Func, SimplifyError
                 next += 1;
             }
         }
-        let mut new_block = super::scratch_filled(blocks, NONE);
+        let mut new_block = alloc::vec![NONE; blocks];
         let mut next = 0u32;
         for (slot, &keep) in new_block.iter_mut().zip(edit.block_kept.iter()) {
             if keep {
@@ -450,7 +438,7 @@ pub(super) fn rebuild(view: View<'_>, edit: &Edit) -> Result<Func, SimplifyError
     }
 
     // Coalescing path: merge `A -> Jump(B, args)` chains into single blocks.
-    let mut merged_into_pred = super::scratch_filled(blocks, false);
+    let mut merged_into_pred = alloc::vec![false; blocks];
     let mut resolved_stands = { alloc::vec::Vec::with_capacity(len) };
     {
         resolved_stands.extend_from_slice(&edit.stands)
@@ -506,8 +494,8 @@ pub(super) fn rebuild(view: View<'_>, edit: &Edit) -> Result<Func, SimplifyError
         }
     }
 
-    let mut new_block = super::scratch_filled(blocks, NONE);
-    let mut new_inst = super::scratch_filled(len, NONE);
+    let mut new_block = alloc::vec![NONE; blocks];
+    let mut new_inst = alloc::vec![NONE; len];
     let mut next_block = 0u32;
     let mut next_inst = 0u32;
     for head in 0..blocks {
@@ -573,8 +561,8 @@ struct Out<'v, 'e> {
     view: View<'v>,
     edit: &'e Edit,
     stands: &'e [u32],
-    new_inst: crate::GuardedVec<u32>,
-    new_block: crate::GuardedVec<u32>,
+    new_inst: alloc::vec::Vec<u32>,
+    new_block: alloc::vec::Vec<u32>,
     func: Func,
 }
 
@@ -1068,7 +1056,7 @@ fn dead_inner(
 ) -> Result<Func, SimplifyError> {
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let len = view.len();
-    let mut jump = super::scratch_filled(len, NONE);
+    let mut jump = alloc::vec![NONE; len];
     let mut any_jump = false;
     for b in 0..view.blocks() {
         let end = view.terminator(Block(to_u32(b)));
@@ -1088,22 +1076,20 @@ fn dead_inner(
     let reached = reachable(&view, &jump);
     let into = incoming(&view, &reached, &jump)?;
     let owner = scratch_owners(&view);
-    let mut live = super::scratch_filled(len, false);
+    let mut live = alloc::vec![false; len];
     let mut live_count = 0usize;
-    let mut work = super::scratch_vec(len);
-    let mark = |live: &mut [bool],
-                work: &mut crate::GuardedVec<u32>,
-                live_count: &mut usize,
-                value: u32| {
-        if let Some(slot) = live.get_mut(to_idx(value)) {
-            if *slot {
-                return;
+    let mut work = alloc::vec::Vec::with_capacity(len);
+    let mark =
+        |live: &mut [bool], work: &mut alloc::vec::Vec<u32>, live_count: &mut usize, value: u32| {
+            if let Some(slot) = live.get_mut(to_idx(value)) {
+                if *slot {
+                    return;
+                }
+                *slot = true;
+                *live_count += 1;
+                work.push(value);
             }
-            *slot = true;
-            *live_count += 1;
-            work.push(value);
-        }
-    };
+        };
     // The roots: every effect of a reached block, and the parameters that must stay.
     for b in (0..view.blocks()).filter(|&b| reached.get(b) == Some(&true)) {
         let block = Block(to_u32(b));
@@ -1151,7 +1137,7 @@ fn dead_inner(
         for_each_operand_use(&view, at, |used| mark(&mut live, &mut work, &mut live_count, used));
     }
     let blocks = view.blocks();
-    let mut merge_next = super::scratch_filled(blocks, NONE);
+    let mut merge_next = alloc::vec![NONE; blocks];
     let mut any_merge = false;
     let poll_params = if view.has_suspend() { view.params(Block(0)).len() } else { 0 };
     for (a, slot) in merge_next.iter_mut().enumerate() {
@@ -1175,7 +1161,7 @@ fn dead_inner(
     if !any_jump && !any_merge && live_count == len && reached.iter().all(|&r| r) {
         return Ok(view.to_func_in());
     }
-    let mut stands = super::scratch_vec(len);
+    let mut stands = alloc::vec::Vec::with_capacity(len);
     for value in 0..to_u32(len) {
         stands.push(value);
     }
@@ -1183,12 +1169,12 @@ fn dead_inner(
         block_kept: reached,
         inst_kept: live,
         stands,
-        constant: super::scratch_filled(len, None),
+        constant: alloc::vec![None; len],
         jump,
-        devirt: super::scratch_filled(len, NONE),
+        devirt: alloc::vec![NONE; len],
         merge_next,
-        fma_fuse: super::scratch_filled(len, None),
-        flags_and: super::scratch_filled(len, u8::MAX),
+        fma_fuse: alloc::vec![None; len],
+        flags_and: alloc::vec![u8::MAX; len],
     };
     rebuild(view, &edit)
 }
@@ -1199,10 +1185,10 @@ pub fn coalesce_cfg(view: View<'_>) -> Result<Func, SimplifyError> {
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let blocks = view.blocks();
     let len = view.len();
-    let no_jumps = super::scratch_filled(len, NONE);
+    let no_jumps = alloc::vec![NONE; len];
     let reached = reachable(&view, &no_jumps);
     let into = incoming(&view, &reached, &no_jumps)?;
-    let mut merge_next = super::scratch_filled(blocks, NONE);
+    let mut merge_next = alloc::vec![NONE; blocks];
     let mut any_merge = false;
     let poll_params = if view.has_suspend() { view.params(Block(0)).len() } else { 0 };
     for (a, slot) in merge_next.iter_mut().enumerate() {
@@ -1226,11 +1212,11 @@ pub fn coalesce_cfg(view: View<'_>) -> Result<Func, SimplifyError> {
     if !any_merge && reached.iter().all(|&r| r) {
         return Ok(view.to_func_in());
     }
-    let mut stands = super::scratch_vec(len);
+    let mut stands = alloc::vec::Vec::with_capacity(len);
     for value in 0..to_u32(len) {
         stands.push(value);
     }
-    let mut inst_kept = super::scratch_filled(len, false);
+    let mut inst_kept = alloc::vec![false; len];
     for b in 0..blocks {
         if reached.get(b) == Some(&true) {
             let range = view.block(Block(to_u32(b)));
@@ -1245,12 +1231,12 @@ pub fn coalesce_cfg(view: View<'_>) -> Result<Func, SimplifyError> {
         block_kept: reached,
         inst_kept,
         stands,
-        constant: super::scratch_filled(len, None),
+        constant: alloc::vec![None; len],
         jump: no_jumps,
-        devirt: super::scratch_filled(len, NONE),
+        devirt: alloc::vec![NONE; len],
         merge_next,
-        fma_fuse: super::scratch_filled(len, None),
-        flags_and: super::scratch_filled(len, u8::MAX),
+        fma_fuse: alloc::vec![None; len],
+        flags_and: alloc::vec![u8::MAX; len],
     };
     rebuild(view, &edit)
 }
@@ -1291,11 +1277,7 @@ impl EmitVal {
 
 /// Appends `val` to `func.extra`, recording a [`ValFixup::Extra`] if it is still [`EmitVal::Pending`].
 #[inline]
-pub(crate) fn push_emit_val(
-    func: &mut Func,
-    val: EmitVal,
-    fixups: &mut crate::GuardedVec<ValFixup>,
-) {
+pub(crate) fn push_emit_val(func: &mut Func, val: EmitVal, fixups: &mut alloc::vec::Vec<ValFixup>) {
     match val {
         EmitVal::New(v) => func.extra.push(v),
         EmitVal::Pending(old_val) => {
@@ -1313,7 +1295,7 @@ pub(crate) fn push_mapped_extra(
     func: &mut Func,
     val_map: &[u32],
     old_val: u32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     push_emit_val(func, EmitVal::resolve(val_map, old_val), fixups);
 }
@@ -1325,7 +1307,7 @@ pub(crate) fn map_data_val(
     out_inst: usize,
     val_map: &[u32],
     old_val: u32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     match EmitVal::resolve(val_map, old_val) {
         EmitVal::New(v) => v,
@@ -1342,7 +1324,7 @@ pub(crate) fn map_data_val(
 pub(crate) fn emit_data_val(
     out_inst: usize,
     val: EmitVal,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     match val {
         EmitVal::New(v) => v,
@@ -1507,7 +1489,7 @@ pub(crate) fn push_unary_emit(
     op: Op,
     ty: Ty,
     a: EmitVal,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let data = emit_data_val(func.ops.len(), a, fixups);
     push_raw_inst(func, op, Flags::NONE, ty, data)
@@ -1521,7 +1503,7 @@ pub(crate) fn push_bin_emit(
     ty: Ty,
     a: EmitVal,
     b: EmitVal,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     push_emit_val(func, a, fixups);
@@ -1535,7 +1517,7 @@ pub(crate) fn push_icmp_emit(
     cond: crate::IntCond,
     a: EmitVal,
     b: EmitVal,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     func.extra.push(cond.word());
@@ -1549,7 +1531,7 @@ pub(crate) fn push_jump_emit(
     func: &mut Func,
     target: u32,
     args: &[EmitVal],
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     func.extra.push(target);
@@ -1568,7 +1550,7 @@ pub(crate) fn push_br_emit(
     t_args: &[EmitVal],
     e_blk: u32,
     e_args: &[EmitVal],
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     let idx = u32::try_from(func.extra.len()).unwrap_or(u32::MAX);
     push_emit_val(func, cond, fixups);
@@ -1588,9 +1570,9 @@ pub(crate) fn push_br_emit(
 /// Drains `local_fixups` into `outer_fixups`, rewriting any `old_val` matching an `(from, to)`
 /// alias entry (latest entry wins) to `to`.
 pub(crate) fn forward_fixups_with_aliases(
-    local_fixups: &mut crate::GuardedVec<ValFixup>,
+    local_fixups: &mut alloc::vec::Vec<ValFixup>,
     aliases: &[(u32, u32)],
-    outer_fixups: &mut crate::GuardedVec<ValFixup>,
+    outer_fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     for fix in local_fixups.iter().copied() {
         let remap = |v: u32| -> u32 {
@@ -1691,7 +1673,7 @@ pub(super) fn copy_with_source_fixups(
     inst: usize,
     val_map: &[u32],
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<(ValFixup, usize)>,
+    fixups: &mut alloc::vec::Vec<(ValFixup, usize)>,
 ) -> u32 {
     copy_recording_fixups(
         view,
@@ -1727,7 +1709,7 @@ pub(crate) fn resolve_or_forward_fixups(
     func: &mut Func,
     local_map: &[u32],
     local_fixups: &[ValFixup],
-    outer_fixups: &mut crate::GuardedVec<ValFixup>,
+    outer_fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     for &fix in local_fixups {
         if !fix.try_apply(func, local_map) {
@@ -1910,7 +1892,7 @@ pub(crate) fn copy_remapped_with_fixups(
     val_map: &[u32],
     blk_map: Option<&[u32]>,
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     copy_remapped_with_edges(view, inst, val_map, blk_map, func, fixups, EdgeEdit::Keep)
 }
@@ -1923,7 +1905,7 @@ pub(super) fn copy_remapped_with_edges(
     val_map: &[u32],
     blk_map: Option<&[u32]>,
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
     edges: EdgeEdit<'_>,
 ) -> u32 {
     copy_recording_fixups(
@@ -1965,7 +1947,7 @@ pub(super) fn emit_folded_br(
     direct_exit: Option<u32>,
     escaped_vals: &[u32],
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     let (tgt_old, args_start, argc) = br_arm_target(view, br_inst, take_then, to_idx);
     let appended = if direct_exit == Some(tgt_old) { escaped_vals } else { &[] };
@@ -1991,7 +1973,7 @@ pub(super) fn copy_with_exit_args(
     direct_exit: Option<u32>,
     escaped_vals: &[u32],
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let edges = match direct_exit {
         Some(exit) => EdgeEdit::Append { exit, values: escaped_vals },
@@ -2181,7 +2163,7 @@ mod tests {
         let view = input.view();
         let mut out = view.to_func_in();
         let start = out.extra.len();
-        let mut sites = super::super::scratch_vec(0);
+        let mut sites = alloc::vec::Vec::with_capacity(0);
         must_ok(copy_remapped_impl::<core::convert::Infallible>(
             &view,
             view.terminator(entry),

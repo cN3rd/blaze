@@ -216,7 +216,7 @@ fn resolve_switch_target(
 fn fold_option_tags_and_branches(view: View<'_>) -> Result<(Func, u32, u32, bool), SimplifyError> {
     let len = view.len();
     let blocks = view.blocks();
-    let mut rewrites = super::scratch_vec::<TagRewrite>(len);
+    let mut rewrites = alloc::vec::Vec::<TagRewrite>::with_capacity(len);
     for _ in 0..len {
         {
             rewrites.push(TagRewrite::None)
@@ -335,8 +335,8 @@ fn fold_option_tags_and_branches(view: View<'_>) -> Result<(Func, u32, u32, bool
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         func.block_starts.push(to_u32(func.ops.len()));
@@ -533,11 +533,11 @@ pub(crate) fn strict_operands(view: &View<'_>, inst: usize, mut visit: impl FnMu
 pub(crate) fn known_defined(
     view: &View<'_>,
     has_pred: impl Fn(usize) -> bool,
-) -> crate::GuardedVec<bool> {
-    let mut defined = super::scratch_filled(view.len(), true);
-    let mut work = super::scratch_vec(0);
-    let mut heads = super::scratch_filled(view.len(), None::<usize>);
-    let mut links = super::scratch_vec(0);
+) -> alloc::vec::Vec<bool> {
+    let mut defined = alloc::vec![true; view.len()];
+    let mut work = alloc::vec::Vec::with_capacity(0);
+    let mut heads = alloc::vec![None::<usize>; view.len()];
+    let mut links = alloc::vec::Vec::with_capacity(0);
     let mut forwards = |src: u32, dst: usize| {
         let i = to_idx(src);
         {
@@ -718,7 +718,7 @@ fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), Simplify
     }
 
     // Map each instruction to its owning block & compute exact predecessor counts across ALL blocks.
-    let mut inst_block = super::scratch_filled(len, 0u32);
+    let mut inst_block = alloc::vec![0u32; len];
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -726,8 +726,8 @@ fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), Simplify
         }
     }
 
-    let mut pred_count = super::scratch_filled(blocks, 0u32);
-    let mut sole_pred = super::scratch_filled(blocks, NONE);
+    let mut pred_count = alloc::vec![0u32; blocks];
+    let mut sole_pred = alloc::vec![NONE; blocks];
     for b in 0..blocks {
         let b32 = to_u32(b);
         let term = view.terminator(Block(b32));
@@ -744,7 +744,7 @@ fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), Simplify
     }
 
     // Track which instructions have any use in a DIFFERENT block than their defining block.
-    let mut used_outside_block = super::scratch_filled(len, false);
+    let mut used_outside_block = alloc::vec![false; len];
     for inst in 0..len {
         let use_blk = at(&inst_block, inst);
         for_each_use(&view, inst, |v| {
@@ -758,7 +758,7 @@ fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), Simplify
     // An earlier strict use proves a value defined only on paths through that
     // block. Stamp facts with the branch block so they never leak to a sibling.
     let defined = known_defined(&view, |b| at(&pred_count, b) != 0);
-    let mut observed = super::scratch_filled(len, NONE);
+    let mut observed = alloc::vec![NONE; len];
 
     // Find the first eligible pure filter/map diamond.
     let mut plan: Option<DiamondPlan> = None;
@@ -912,14 +912,14 @@ fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), Simplify
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     let copy_pure_stripped = |v: &View<'_>,
                               inst: usize,
                               vmap: &[u32],
                               f: &mut Func,
-                              fx: &mut crate::GuardedVec<ValFixup>|
+                              fx: &mut alloc::vec::Vec<ValFixup>|
      -> u32 {
         let mapped = copy_remapped_with_fixups(v, inst, vmap, None, f, fx);
         // Drop any UB promise flags (`nsw`/`nuw`/`exact`/`in_range`/fast-math) when speculating!
@@ -985,7 +985,7 @@ fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), Simplify
                 &mut fixups,
             ));
         }
-        let mut merged_args = super::scratch_vec::<EmitVal>(dp.argc);
+        let mut merged_args = alloc::vec::Vec::<EmitVal>::with_capacity(dp.argc);
         for k in 0..dp.argc {
             let tv = at(view.extra, dp.t_args_start + k);
             let fv = at(view.extra, dp.f_args_start + k);

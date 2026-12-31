@@ -18,8 +18,6 @@
 
 use core::fmt;
 
-use crate::{GuardedVec, guard_filled, guard_vec};
-
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, Value, View,
     cfg::CfgAnalysis,
@@ -100,13 +98,13 @@ fn compute_superblock_weights(
     view: &View<'_>,
     cfg: &CfgAnalysis,
     backedges: &[(u32, u32)],
-) -> Result<GuardedVec<u64>, FuelError> {
+) -> Result<alloc::vec::Vec<u64>, FuelError> {
     let blocks = view.blocks();
-    let mut own_cost = crate::scratch_vec(blocks);
+    let mut own_cost = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         own_cost.push(block_weighted_cost(view, to_u32(b)?));
     }
-    let mut max_path = guard_vec({ <[_]>::to_vec(&own_cost) });
+    let mut max_path = { <[_]>::to_vec(&own_cost) };
 
     // Traverse reachable blocks in reverse RPO (topological order of the DAG with backedges
     // removed; bounded fixpoint guarantees convergence even on non-tree cross-edges).
@@ -425,11 +423,12 @@ pub fn instrument_fuel_view(
     // 2. Partition backedges into:
     //    - Plain (`Jump`/`Br`/`Switch`) target slots -> split via edge trampoline blocks.
     //    - Non-plain (`Invoke`/`AsmBr`/`Suspend`) edges -> split at target block head after params.
-    let mut header_check = guard_filled(orig_blocks, false);
-    let mut trampolines = guard_vec(alloc::vec::Vec::<TrampolineSpec<'_>>::new());
+    let mut header_check = alloc::vec![false; orig_blocks];
+    let mut trampolines = alloc::vec::Vec::<TrampolineSpec<'_>>::new();
     // Index the contiguous targets of each source block. Within each slice the
     // rewrite consumes split edges in operand order, including duplicate destinations.
-    let mut starts = crate::scratch_vec(orig_blocks.checked_add(1).ok_or(FuelError::TooLarge)?);
+    let mut starts =
+        alloc::vec::Vec::with_capacity(orig_blocks.checked_add(1).ok_or(FuelError::TooLarge)?);
     for b in 0..orig_blocks {
         starts.push(trampolines.len());
         let src = to_u32(b)?;
@@ -494,10 +493,10 @@ pub fn instrument_fuel_view(
     let entry_exhausted_blk = alloc_blk(&mut next_blk)?;
     let entry_body_blk = alloc_blk(&mut next_blk)?;
 
-    let mut blk_map = guard_filled(orig_blocks, NONE);
-    let mut hdr_debit = guard_filled(orig_blocks, NONE);
-    let mut hdr_exhausted = guard_filled(orig_blocks, NONE);
-    let mut hdr_body = guard_filled(orig_blocks, NONE);
+    let mut blk_map = alloc::vec![NONE; orig_blocks];
+    let mut hdr_debit = alloc::vec![NONE; orig_blocks];
+    let mut hdr_exhausted = alloc::vec![NONE; orig_blocks];
+    let mut hdr_body = alloc::vec![NONE; orig_blocks];
     *blk_map.first_mut().ok_or(FuelError::EmptyFunction)? = entry_check_blk;
 
     for b in 1..orig_blocks {
@@ -584,8 +583,8 @@ pub fn instrument_fuel_view(
         }
     };
 
-    let mut val_map = guard_filled(orig_insts, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; orig_insts];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     let mut min_charge = u64::MAX;
 
     // 5. Emit output block 0 (entry params + entry fuel guard), entry_debit, entry_exhausted,
@@ -709,7 +708,7 @@ pub fn instrument_fuel_view(
     }
 
     // 7. Emit trampoline blocks for every split plain backedge.
-    let mut mapped_args = guard_vec(alloc::vec::Vec::<u32>::new());
+    let mut mapped_args = alloc::vec::Vec::<u32>::new();
     for t in trampolines.iter() {
         if t.cost == 0 {
             return Err(FuelError::ZeroFuelCost);
@@ -836,7 +835,7 @@ fn to_u32(v: usize) -> Result<u32, FuelError> {
 /// Iterative 3-color DFS from entry block `0` collecting all cycle-closing backedges `(src, dst)`.
 ///
 /// Deterministic, zero recursion, bounded to `O(V + E)` work (rule 18 `bounded-progress`).
-fn find_dfs_backedges(cfg: &CfgAnalysis) -> Result<GuardedVec<(u32, u32)>, FuelError> {
+fn find_dfs_backedges(cfg: &CfgAnalysis) -> Result<alloc::vec::Vec<(u32, u32)>, FuelError> {
     #[derive(Clone, Copy)]
     enum Color {
         White,
@@ -845,9 +844,9 @@ fn find_dfs_backedges(cfg: &CfgAnalysis) -> Result<GuardedVec<(u32, u32)>, FuelE
     }
 
     let blocks = cfg.blocks;
-    let mut color = guard_filled(blocks, Color::White);
-    let mut stack = crate::scratch_vec::<(u32, usize)>(blocks);
-    let mut backedges = guard_vec(alloc::vec::Vec::<(u32, u32)>::new());
+    let mut color = alloc::vec![Color::White; blocks];
+    let mut stack = alloc::vec::Vec::<(u32, usize)>::with_capacity(blocks);
+    let mut backedges = alloc::vec::Vec::<(u32, u32)>::new();
 
     if let Some(first) = color.first_mut() {
         *first = Color::Gray;
@@ -1153,7 +1152,7 @@ struct TrampolineSink<'a, 'v> {
     val_map: &'a [u32],
     blk_map: &'a [u32],
     out: &'a mut Func,
-    fixups: &'a mut crate::GuardedVec<ValFixup>,
+    fixups: &'a mut alloc::vec::Vec<ValFixup>,
 }
 
 impl RewriteSink for TrampolineSink<'_, '_> {
@@ -1210,7 +1209,7 @@ fn emit_block_body(
     val_map: &mut [u32],
     blk_map: &[u32],
     out: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> Result<(), FuelError> {
     let mut body = range;
     let split_term = if splits.is_empty() { None } else { body.next_back() };

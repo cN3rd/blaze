@@ -27,7 +27,7 @@ use super::{
     dce::{NONE, for_each_use},
     to_idx, to_u32,
 };
-use crate::coroutine::{CoroutineError, try_filled, try_scratch_vec};
+use crate::coroutine::CoroutineError;
 use crate::{Block, Op, Ty, View, cfg::CfgAnalysis, ty::Form};
 
 /// Telemetry from [`pack_coroutine_frame_colored`].
@@ -50,7 +50,7 @@ pub struct CoroFrameSlot {
 
 /// Graph-colored coroutine frame layout produced by [`pack_coroutine_frame_colored`].
 pub struct CoroFramePlan {
-    slots: crate::GuardedVec<CoroFrameSlot>,
+    slots: alloc::vec::Vec<CoroFrameSlot>,
     pub total_bytes: u32,
     pub total_align: u32,
     pub stats: CoroFrameStats,
@@ -139,10 +139,10 @@ fn spill_size_align(ty: Ty, ptr_bits: u32) -> Option<(u32, u32)> {
 fn suspend_depths(
     view: &View<'_>,
     dom: &CfgAnalysis,
-) -> Result<crate::GuardedVec<u32>, CoroutineError> {
-    let mut depth = try_filled(dom.blocks, 0u32)?;
-    let mut heads = try_filled(dom.blocks, NONE)?;
-    let mut next = try_filled(dom.blocks, NONE)?;
+) -> Result<alloc::vec::Vec<u32>, CoroutineError> {
+    let mut depth = alloc::vec![0u32; dom.blocks];
+    let mut heads = alloc::vec![NONE; dom.blocks];
+    let mut next = alloc::vec![NONE; dom.blocks];
     let mut reach = |b: u32, from: u32, heads: &mut [u32], next: &mut [u32]| {
         let d = from.min(dom.dom_level(b));
         let i = to_idx(b);
@@ -237,8 +237,8 @@ fn color_saved_values(
     let blocks = view.blocks();
     let len = view.len();
 
-    let mut unique_saved = try_scratch_vec(saved_insts.len().min(len))?;
-    let mut saved_ord = try_filled(len, NONE)?;
+    let mut unique_saved = alloc::vec::Vec::with_capacity(saved_insts.len().min(len));
+    let mut saved_ord = alloc::vec![NONE; len];
     for &inst in saved_insts {
         let inst_idx = to_idx(inst);
         if inst_idx >= len {
@@ -262,7 +262,7 @@ fn color_saved_values(
             });
         };
         return Ok(CoroFramePlan {
-            slots: crate::guard_vec(alloc::vec::Vec::new()),
+            slots: alloc::vec::Vec::new(),
             total_bytes: total,
             total_align: base_align,
             stats: CoroFrameStats {
@@ -274,8 +274,8 @@ fn color_saved_values(
         });
     }
 
-    let mut sizes = try_scratch_vec(n)?;
-    let mut def_blks = try_scratch_vec(n)?;
+    let mut sizes = alloc::vec::Vec::with_capacity(n);
+    let mut def_blks = alloc::vec::Vec::with_capacity(n);
     let mut total_align = base_align;
     for &inst in unique_saved.iter() {
         let inst_idx = to_idx(inst);
@@ -292,7 +292,7 @@ fn color_saved_values(
     }
 
     // Group saved value ordinals by defining block in a flat CSR.
-    let mut def_off = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
+    let mut def_off = alloc::vec![0u32; blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?];
     for (ord, &db) in def_blks.iter().enumerate() {
         let dbi = to_idx(db);
         let Some(count) = dbi.checked_add(1).and_then(|index| def_off.get_mut(index)) else {
@@ -305,7 +305,7 @@ fn color_saved_values(
     }
 
     // Deterministic ordering by descending `(align, size)` then ascending `inst` (Rule 25).
-    let mut order = try_scratch_vec(n)?;
+    let mut order = alloc::vec::Vec::with_capacity(n);
     for i in 0..n {
         order.push(i);
     }
@@ -315,7 +315,7 @@ fn color_saved_values(
     });
 
     // Naive sequential layout: distinct non-overlapping offset for every saved value.
-    let mut offsets = try_filled(n, 0u32)?;
+    let mut offsets = alloc::vec![0u32; n];
     let mut naive_at = u64::from(prefix_bytes);
     for &i in order.iter() {
         let (size, align) = at_pair(&sizes, i);
@@ -337,7 +337,7 @@ fn color_saved_values(
     };
 
     let finish = |offsets: &[u32], total_bytes: u32| -> Result<CoroFramePlan, CoroutineError> {
-        let mut slots = try_scratch_vec(n)?;
+        let mut slots = alloc::vec::Vec::with_capacity(n);
         for i in 0..n {
             let (size, align) = at_pair(&sizes, i);
             slots.push(CoroFrameSlot {
@@ -375,11 +375,11 @@ fn color_saved_values(
             *cur += prev;
         }
     }
-    let mut def_cur = try_filled(blocks, 0u32)?;
+    let mut def_cur = alloc::vec![0u32; blocks];
     for b in 0..blocks {
         set_at(&mut def_cur, b, at_u32(&def_off, b));
     }
-    let mut def_ords = try_filled(n, 0u32)?;
+    let mut def_ords = alloc::vec![0u32; n];
     for (ord, &db) in def_blks.iter().enumerate() {
         let dbi = to_idx(db);
         let pos = to_idx(at_u32(&def_cur, dbi));
@@ -389,7 +389,7 @@ fn color_saved_values(
 
     // Build exact spill-slot interference bit matrix over saved values.
     let rw = crate::arith::ceil_div_usize(n, 64);
-    let mut conflicts = try_filled(n * rw, 0u64)?;
+    let mut conflicts = alloc::vec![0u64; n * rw];
 
     // 1. Saved values defined in the same block always interfere (both are live-out when spilled).
     for b in 0..blocks {
@@ -415,8 +415,8 @@ fn color_saved_values(
     }
 
     // 2. Same-block def-before-first-use conflicts and non-defining use-block collection.
-    let mut seen_blk = try_filled(n, NONE)?;
-    let mut use_pairs = crate::guard_vec(alloc::vec::Vec::new());
+    let mut seen_blk = alloc::vec![NONE; n];
+    let mut use_pairs = alloc::vec::Vec::new();
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         if !dom.is_reachable(b_u32) {
@@ -440,9 +440,7 @@ fn color_saved_values(
                 }
                 set_at(&mut seen_blk, ord, b_u32);
                 if collected.is_none() {
-                    if let Err(error) = use_pairs.try_push((ord_u32, b_u32)) {
-                        collected = Some(CoroutineError::Allocation(error));
-                    }
+                    use_pairs.push((ord_u32, b_u32));
                 }
 
                 for di in defs_start..defs_end {
@@ -462,9 +460,9 @@ fn color_saved_values(
     // 3. Backward live-out walk per saved value: if `ord` is live-out of `pred`, it conflicts
     //    with every saved value defined in `pred`.
     use_pairs.sort_unstable();
-    let mut live_in_seen = try_filled(blocks, NONE)?;
-    let mut live_out_seen = try_filled(blocks, NONE)?;
-    let mut work = try_scratch_vec(blocks)?;
+    let mut live_in_seen = alloc::vec![NONE; blocks];
+    let mut live_out_seen = alloc::vec![NONE; blocks];
+    let mut work = alloc::vec::Vec::with_capacity(blocks);
     let mut pi = 0usize;
     while pi < use_pairs.len() {
         let ord_u32 = at_pair(&use_pairs, pi).0;
@@ -501,8 +499,8 @@ fn color_saved_values(
     }
 
     // Share byte ranges only among non-conflicting values.
-    let mut placed = try_filled(n, false)?;
-    let mut taken = try_scratch_vec(n)?;
+    let mut placed = alloc::vec![false; n];
+    let mut taken = alloc::vec::Vec::with_capacity(n);
     let mut colored_end = u64::from(prefix_bytes);
 
     for &i in order.iter() {
@@ -555,7 +553,7 @@ fn color_saved_values(
     finish(&offsets, total_bytes)
 }
 
-fn frame_cfg(view: &View<'_>) -> Result<(CfgAnalysis, crate::GuardedVec<u32>), CoroutineError> {
+fn frame_cfg(view: &View<'_>) -> Result<(CfgAnalysis, alloc::vec::Vec<u32>), CoroutineError> {
     let dom = CfgAnalysis::build(view);
     // An incomplete graph would hide uses and let interfering spills share a slot.
     if !dom.dom_settled {
@@ -564,7 +562,7 @@ fn frame_cfg(view: &View<'_>) -> Result<(CfgAnalysis, crate::GuardedVec<u32>), C
             what: "incomplete coroutine control flow",
         });
     }
-    let mut block_of = try_filled(view.len(), NONE)?;
+    let mut block_of = alloc::vec![NONE; view.len()];
     for b in 0..view.blocks() {
         let block = to_u32(b);
         for inst in view.block(Block(block)) {
@@ -601,7 +599,7 @@ pub(crate) fn pack_coroutine_frame_colored_for(
             });
         };
         return Ok(CoroFramePlan {
-            slots: crate::guard_vec(alloc::vec::Vec::new()),
+            slots: alloc::vec::Vec::new(),
             total_bytes: total,
             total_align: base_align,
             stats: CoroFrameStats {
@@ -641,8 +639,8 @@ pub fn pack_coroutine_frame_colored(
     // 1. Check `can_sync_complete`: path from entry block 0 to `Op::Return` visiting zero `Op::Suspend`.
     let mut can_sync_complete = false;
     {
-        let mut seen = try_filled(blocks, false)?;
-        let mut work = try_scratch_vec(blocks)?;
+        let mut seen = alloc::vec![false; blocks];
+        let mut work = alloc::vec::Vec::with_capacity(blocks);
         set_at(&mut seen, 0, true);
         work.push(0);
         while let Some(b) = work.pop() {
@@ -667,7 +665,7 @@ pub fn pack_coroutine_frame_colored(
     // 2. Share one CFG traversal across all suspends and all SSA values.
     let depth = suspend_depths(&view, &dom)?;
     let entry_params = view.params(Block(0));
-    let mut is_saved = try_filled(len, false)?;
+    let mut is_saved = alloc::vec![false; len];
     for &b in &dom.rpo {
         let limit = at_u32(&depth, to_idx(b));
         if limit == 0 {
@@ -689,10 +687,10 @@ pub fn pack_coroutine_frame_colored(
     }
 
     // 3. Number saved values deterministically in ascending instruction order and color.
-    let mut saved_insts = crate::guard_vec(alloc::vec::Vec::new());
+    let mut saved_insts = alloc::vec::Vec::new();
     for (v, &keep) in is_saved.iter().enumerate() {
         if keep {
-            saved_insts.try_push(to_u32(v)).map_err(|e| CoroutineError::Allocation(e))?;
+            saved_insts.push(to_u32(v));
         }
     }
 

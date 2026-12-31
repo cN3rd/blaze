@@ -40,12 +40,10 @@ use super::{
         push_inst_at, push_mapped_extra,
     },
     decode::{BoolMode, IntMode::Unflagged, disjoint_or_const},
-    scratch_filled, scratch_vec, set_at, to_idx, to_u32, trunc_u32,
+    set_at, to_idx, to_u32, trunc_u32,
     value_info::{ValueInfo, scalar_int_width},
 };
-use crate::{
-    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Ty, View, cfg::CfgAnalysis, verify,
-};
+use crate::{Block, BlockKind, Flags, Func, IntCond, Op, Ty, View, cfg::CfgAnalysis, verify};
 
 /// Maximum number of loops versioned in a single call to [`hoist_loop_bounds_checks`].
 const MAX_LOOPS_PER_FUNC: usize = 16;
@@ -337,9 +335,9 @@ struct CountedLoop {
     is_signed: bool,
     scaled_ivs: [(u32, u32); 2],
     scaled_iv_len: usize,
-    pre_args: GuardedVec<u32>,
-    in_loop: GuardedVec<bool>,
-    loop_blocks: GuardedVec<u32>,
+    pre_args: alloc::vec::Vec<u32>,
+    in_loop: alloc::vec::Vec<bool>,
+    loop_blocks: alloc::vec::Vec<u32>,
 }
 
 /// Resolves a loop-invariant `Op::Param` on `header` (every back-edge passes the param itself) to
@@ -348,7 +346,7 @@ fn resolve_invariant_header_param(
     raw: u32,
     h_params: core::ops::Range<usize>,
     pre_args: &[u32],
-    back_edges: &[GuardedVec<u32>],
+    back_edges: &[alloc::vec::Vec<u32>],
 ) -> u32 {
     let ri = to_idx(raw);
     if ri >= h_params.start && ri < h_params.end {
@@ -368,7 +366,7 @@ fn collect_scaled_ivs(
     iv_pos: usize,
     iv_ty: Ty,
     pre_args: &[u32],
-    back_edges: &[GuardedVec<u32>],
+    back_edges: &[alloc::vec::Vec<u32>],
     in_loop: &[bool],
     cfg: &CfgInfo,
 ) -> ([(u32, u32); 2], usize) {
@@ -431,11 +429,11 @@ fn collect_scaled_ivs(
 fn discover_counted_loops(
     view: &View<'_>,
     cfg: &CfgInfo,
-) -> (GuardedVec<CountedLoop>, GuardedVec<bool>) {
-    let mut back_latches = scratch_vec(0);
+) -> (alloc::vec::Vec<CountedLoop>, alloc::vec::Vec<bool>) {
+    let mut back_latches = alloc::vec::Vec::with_capacity(0);
     let blocks = view.blocks();
-    let mut counted = scratch_vec(0);
-    let mut loop_header_or_exit_br = scratch_filled(blocks, false);
+    let mut counted = alloc::vec::Vec::with_capacity(0);
+    let mut loop_header_or_exit_br = alloc::vec![false; blocks];
 
     let mut headers = 0;
     for h in 1..blocks {
@@ -512,7 +510,7 @@ fn discover_counted_loops(
 
         // Check pre-tested (`HeaderBody`) loop first: every back-latch either ends in
         // `Op::Jump(header, ...)` or in an `Op::Br` whose non-header arm stays inside `in_loop`.
-        let mut pretested_edges = scratch_vec(back_latches.len());
+        let mut pretested_edges = alloc::vec::Vec::with_capacity(back_latches.len());
         let mut all_pretested = true;
         for &bl in back_latches.iter() {
             if let Some(args) =
@@ -1207,7 +1205,7 @@ pub(super) fn extract_scratch_rels(
     view: &View<'_>,
     cond_val: u32,
     expect_true: bool,
-    out: &mut GuardedVec<AssumeRel>,
+    out: &mut alloc::vec::Vec<AssumeRel>,
 ) {
     let mut work = [(NONE, true); 8];
     let mut sp = 1usize;
@@ -1270,8 +1268,8 @@ pub(super) fn collect_dominating_assumes(
     view: &View<'_>,
     cfg: &CfgAnalysis,
     preheader: u32,
-) -> GuardedVec<AssumeRel> {
-    let mut out = scratch_vec(0);
+) -> alloc::vec::Vec<AssumeRel> {
+    let mut out = alloc::vec::Vec::with_capacity(0);
     let mut cur = preheader;
     for _ in 0..64 {
         if to_idx(cur) >= view.blocks() {
@@ -1597,14 +1595,14 @@ struct VersionPlan {
     preheader: u32,
     header: u32,
     preheader_is_jump: bool,
-    pre_args: GuardedVec<u32>,
-    loop_blocks: GuardedVec<u32>,
-    in_loop: GuardedVec<bool>,
-    checks: GuardedVec<HoistedBranch>,
-    unique_guards: GuardedVec<GuardCond>,
-    slow_only_sinks: GuardedVec<bool>,
+    pre_args: alloc::vec::Vec<u32>,
+    loop_blocks: alloc::vec::Vec<u32>,
+    in_loop: alloc::vec::Vec<bool>,
+    checks: alloc::vec::Vec<HoistedBranch>,
+    unique_guards: alloc::vec::Vec<GuardCond>,
+    slow_only_sinks: alloc::vec::Vec<bool>,
     direct_exit: Option<u32>,
-    escaped_vals: GuardedVec<u32>,
+    escaped_vals: alloc::vec::Vec<u32>,
 }
 
 fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan> {
@@ -1629,7 +1627,7 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
             let mut defined = None;
 
             // Order candidate loops outermost-first (descending block count, deterministic tie-break on header).
-            let mut order = scratch_vec::<usize>(counted.len());
+            let mut order = alloc::vec::Vec::<usize>::with_capacity(counted.len());
             for idx in 0..counted.len() {
                 order.push(idx);
             }
@@ -1644,7 +1642,7 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
             });
 
             // Discovery emits at most one loop per header, in ascending block order.
-            let mut loop_at_header = scratch_filled(blocks, None);
+            let mut loop_at_header = alloc::vec![None; blocks];
             for (li, lp) in counted.iter().enumerate() {
                 set_at(&mut loop_at_header, to_idx(lp.header), Some(li));
             }
@@ -1676,9 +1674,11 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
 
                 // Pre-collect all counted loops nested inside `outer` whose `start` & `bound` are
                 // invariant to `outer` (putting `outer` first so `active_at_blk.first()` is `outer`).
-                let mut nested_loops = scratch_vec::<(usize, ActiveLoop)>(0);
+                let mut nested_loops = alloc::vec::Vec::<(usize, ActiveLoop)>::with_capacity(0);
                 let push_active =
-                    |li: usize, lp: &CountedLoop, dst: &mut GuardedVec<(usize, ActiveLoop)>| {
+                    |li: usize,
+                     lp: &CountedLoop,
+                     dst: &mut alloc::vec::Vec<(usize, ActiveLoop)>| {
                         let Some(start_tv) = classify_invariant(
                             view,
                             lp.start,
@@ -1747,10 +1747,11 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
                     collect_dominating_assumes(view, &cfg.graph, outer.preheader);
 
                 // Scan every block in `outer.loop_blocks` for hoistable bounds-check branches.
-                let mut checks = scratch_vec(0);
-                let mut unique_guards = scratch_vec(0);
+                let mut checks = alloc::vec::Vec::with_capacity(0);
+                let mut unique_guards = alloc::vec::Vec::with_capacity(0);
                 let mut seen_unique_guards = Set::with_hasher(FixedState::default());
-                let mut active_at_blk = scratch_vec::<ActiveLoop>(nested_loops.len());
+                let mut active_at_blk =
+                    alloc::vec::Vec::<ActiveLoop>::with_capacity(nested_loops.len());
 
                 for &bb in outer.loop_blocks.iter() {
                     // Never mistake a natural loop's own header/latch exit branch for a bounds check!
@@ -1912,9 +1913,9 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
                 }
 
                 // Identify which outside blocks are reached ONLY via hoisted-out panic edges (`slow_only_sinks`).
-                let mut fast_reaches_outside = scratch_filled(blocks, false);
-                let mut slow_reaches_outside = scratch_filled(blocks, false);
-                let mut trap_targets = scratch_filled(blocks, false);
+                let mut fast_reaches_outside = alloc::vec![false; blocks];
+                let mut slow_reaches_outside = alloc::vec![false; blocks];
+                let mut trap_targets = alloc::vec![false; blocks];
                 let mut folded_checks = Map::with_hasher(FixedState::default());
                 for &ch in checks.iter() {
                     folded_checks.insert(ch.br_inst, ch);
@@ -1950,7 +1951,7 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
                     }
                 }
 
-                let mut slow_only_sinks = scratch_filled(blocks, false);
+                let mut slow_only_sinks = alloc::vec![false; blocks];
                 for b in 1..blocks {
                     if !at(&outer.in_loop, b)
                         && at(&trap_targets, b)
@@ -1966,7 +1967,7 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
                 }
                 // Sink membership only grows. Resume each predecessor scan at its
                 // first unmarked block so even a wide join advances at most once per edge.
-                let mut sink_prefix = scratch_filled(blocks, 0usize);
+                let mut sink_prefix = alloc::vec![0usize; blocks];
                 let max_sink_rounds = blocks.min(32);
                 for _ in 0..max_sink_rounds {
                     let mut changed = false;
@@ -2002,10 +2003,10 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
                 }
 
                 // Collect values defined inside `outer.in_loop` directly used in non-`slow_only_sinks` outside blocks.
-                let mut escaped_vals = scratch_vec(0);
+                let mut escaped_vals = alloc::vec::Vec::with_capacity(0);
                 let mut seen_escaped_vals = Set::with_hasher(FixedState::default());
-                let mut escape_use_blocks = scratch_vec(0);
-                let mut uses_escape = scratch_filled(blocks, false);
+                let mut escape_use_blocks = alloc::vec::Vec::with_capacity(0);
+                let mut uses_escape = alloc::vec![false; blocks];
                 for b in 0..blocks {
                     if at(&outer.in_loop, b) || at(&slow_only_sinks, b) {
                         continue;
@@ -2026,7 +2027,7 @@ fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan>
                     }
                 }
 
-                let mut shared_exits = scratch_vec::<u32>(0);
+                let mut shared_exits = alloc::vec::Vec::<u32>::with_capacity(0);
                 for b in 0..blocks {
                     let b32 = to_u32(b);
                     let is_trap_only = at(&trap_targets, b)
@@ -2248,7 +2249,7 @@ fn emit_redirected_br_preheader(
     val_map: &[u32],
     blk_map_outside: &[u32],
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     let src = to_idx(at(view.data, term));
     let cond_old = at(view.extra, src);
@@ -2294,7 +2295,7 @@ fn emit_pre_jump(
     pre_args: &[u32],
     val_map_out: &[u32],
     loc: u32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) {
     let dst = to_u32(func.extra.len());
     func.extra.push(target);
@@ -2329,9 +2330,9 @@ fn version_loop_without_bounds_checks(
     //   3. `fast_pre` (Normal, Op::Jump -> fast_header) + `L_fast` blocks (Normal)
     //   4. `slow_pre` (Cold, Op::Jump -> slow_header) + `L_slow` blocks (Cold)
     //   5. `slow_only_sinks` blocks (remapped with `val_map_slow` / `blk_map_slow`)
-    let mut blk_map_outside = scratch_filled(blocks, NONE);
-    let mut blk_map_fast = scratch_filled(blocks, NONE);
-    let mut blk_map_slow = scratch_filled(blocks, NONE);
+    let mut blk_map_outside = alloc::vec![NONE; blocks];
+    let mut blk_map_fast = alloc::vec![NONE; blocks];
+    let mut blk_map_slow = alloc::vec![NONE; blocks];
 
     let mut next_blk = 0u32;
     for b in 0..blocks {
@@ -2380,13 +2381,13 @@ fn version_loop_without_bounds_checks(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map_out = scratch_filled(len, NONE);
-    let mut val_map_fast = scratch_filled(len, NONE);
-    let mut val_map_slow = scratch_filled(len, NONE);
+    let mut val_map_out = alloc::vec![NONE; len];
+    let mut val_map_fast = alloc::vec![NONE; len];
+    let mut val_map_slow = alloc::vec![NONE; len];
 
-    let mut fixups_out: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
-    let mut fixups_fast: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
-    let mut fixups_slow: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut fixups_out: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
+    let mut fixups_fast: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
+    let mut fixups_slow: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     let pre_term = v.terminator(Block(plan.preheader));
     let pre_loc = at(v.locs, pre_term);

@@ -89,14 +89,14 @@ const _: () = assert!(core::mem::size_of::<Alloc>() == 24);
 /// the run placed (eval/data.rs), whose bytes come first.
 pub(super) struct Memory {
     /// The stack slots, by id ascending.
-    pub(super) allocs: crate::GuardedVec<Alloc>,
-    pub(super) bytes: crate::GuardedVec<Byte>,
+    pub(super) allocs: alloc::vec::Vec<Alloc>,
+    pub(super) bytes: alloc::vec::Vec<Byte>,
     /// The next run-wide provenance id. Never rewound, even on restore.
     pub(super) next: u32,
     /// Active (save id, frame base) pairs in issue order.
-    saved_stacks: crate::GuardedVec<(u32, u32)>,
+    saved_stacks: alloc::vec::Vec<(u32, u32)>,
     /// Public `Val::Ptr` arguments may name arbitrary ids. Never issue those ids.
-    input_slots: crate::GuardedVec<u32>,
+    input_slots: alloc::vec::Vec<u32>,
     /// The data and functions placed.
     pub(super) data: Data,
 }
@@ -122,11 +122,11 @@ impl Memory {
 
     pub(super) fn new() -> Memory {
         Memory {
-            allocs: crate::guard_vec(alloc::vec::Vec::new()),
-            bytes: crate::guard_vec(alloc::vec::Vec::new()),
+            allocs: alloc::vec::Vec::new(),
+            bytes: alloc::vec::Vec::new(),
             next: 1,
-            saved_stacks: crate::guard_vec(alloc::vec::Vec::new()),
-            input_slots: crate::guard_vec(alloc::vec::Vec::new()),
+            saved_stacks: alloc::vec::Vec::new(),
+            input_slots: alloc::vec::Vec::new(),
             data: Data::new(),
         }
     }

@@ -37,7 +37,6 @@
 
 use core::convert::Infallible;
 
-use crate::GuardedVec;
 use alloc::vec::Vec;
 
 use super::{SimplifyError, at_u16, at_u32, set_at, to_idx, to_u32};
@@ -222,10 +221,10 @@ fn each_edge(
 /// Resolve structural roots independently of constant offsets. Unreachable
 /// blocks can use pointers in arbitrary order or contain cycles. Mark a path
 /// before following it so a cycle resolves to NONE, then compress the path.
-fn pointer_roots(view: &View<'_>) -> GuardedVec<u32> {
-    let mut roots = super::scratch_filled(view.len(), NONE);
-    let mut seen = super::scratch_filled(view.len(), false);
-    let mut path = super::scratch_vec(0);
+fn pointer_roots(view: &View<'_>) -> alloc::vec::Vec<u32> {
+    let mut roots = alloc::vec![NONE; view.len()];
+    let mut seen = alloc::vec![false; view.len()];
+    let mut path = alloc::vec::Vec::with_capacity(0);
     for start in 0..view.len() {
         let mut at = start;
         while !at_bool(&seen, at) && at < view.len() {
@@ -311,7 +310,7 @@ fn cuts_field(fields: &[(u32, i128, u16)], slot: u32, at: i128, ptr_bits: u32) -
 }
 
 /// Zero sets must cover whole fields and exclude opaque handle values.
-fn index_nonzeroable(fields: &[(u32, i128, u16)], index: &mut GuardedVec<(u32, i128)>) {
+fn index_nonzeroable(fields: &[(u32, i128, u16)], index: &mut alloc::vec::Vec<(u32, i128)>) {
     index.clear();
     for &(slot, offset, ty) in fields {
         if !is_zeroable_ty(Ty(ty)) {
@@ -339,9 +338,9 @@ fn invalid_zero_set(
 struct Cfg {
     inner: CfgAnalysis,
     /// Per block, whether every edge into it carries arguments.
-    plain_only: GuardedVec<bool>,
+    plain_only: alloc::vec::Vec<bool>,
     /// Per block, whether an unreachable block has an edge into it.
-    has_unreachable_pred: GuardedVec<bool>,
+    has_unreachable_pred: alloc::vec::Vec<bool>,
 }
 
 impl Cfg {
@@ -354,8 +353,8 @@ impl Cfg {
                 what: "a block graph whose dominators did not settle",
             });
         }
-        let mut plain_only = super::scratch_filled(blocks, true);
-        let mut has_unreachable_pred = super::scratch_filled(blocks, false);
+        let mut plain_only = alloc::vec![true; blocks];
+        let mut has_unreachable_pred = alloc::vec![false; blocks];
         for b in 0..blocks {
             let b_u32 = to_u32(b);
             let b_reach = inner.is_reachable(b_u32);
@@ -732,8 +731,8 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     let cfg = Cfg::of(view)?;
 
     // Track `(slot, offset)` for every `SlotAddr` and constant-offset `PtrAdd` in RPO.
-    let mut ptr_slot = super::scratch_filled(n, NONE);
-    let mut ptr_off = super::scratch_filled(n, 0i128);
+    let mut ptr_slot = alloc::vec![NONE; n];
+    let mut ptr_off = alloc::vec![0i128; n];
     for &b in cfg.inner.rpo.iter() {
         for at in view.block(Block(b)) {
             if view.op(at) == Op::SlotAddr {
@@ -760,11 +759,11 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     // Pre-scan slot escape / copy / zeroset facts for validating `Memcpy`/`Memmove` partners.
     // Phi promotion reads each incoming slot before the branch, including untaken
     // edges. A slot with explicit lifetime boundaries may be dead at that point.
-    let mut lifetime_bound = super::scratch_filled(nslots, false);
-    let mut slot_escapes_any = super::scratch_filled(nslots, false);
-    let mut slot_copy_count = super::scratch_filled(nslots, 0u32);
-    let mut partner_fields = super::scratch_vec(0);
-    let mut slot_has_zeroset = super::scratch_filled(nslots, false);
+    let mut lifetime_bound = alloc::vec![false; nslots];
+    let mut slot_escapes_any = alloc::vec![false; nslots];
+    let mut slot_copy_count = alloc::vec![0u32; nslots];
+    let mut partner_fields = alloc::vec::Vec::with_capacity(0);
+    let mut slot_has_zeroset = alloc::vec![false; nslots];
     for &b in cfg.inner.rpo.iter() {
         for at in view.block(Block(b)) {
             let op = view.op(at);
@@ -858,7 +857,7 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     partner_fields.sort_unstable();
     partner_fields.dedup();
     let roots = pointer_roots(view);
-    let mut slot_used_in_unreachable = super::scratch_filled(nslots, false);
+    let mut slot_used_in_unreachable = alloc::vec![false; nslots];
     for b in 0..blocks {
         if cfg.reachable(to_u32(b)) {
             continue;
@@ -875,7 +874,7 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     }
 
     // Precompute O(B) landing-dominance flags in RPO order (idom always precedes its children).
-    let mut dom_by_landing_tbl = super::scratch_filled(blocks, false);
+    let mut dom_by_landing_tbl = alloc::vec![false; blocks];
     for &b in cfg.inner.rpo.iter() {
         let b_idx = to_idx(b);
         let landing = view.block_kind(Block(b)).is_landing();
@@ -890,8 +889,8 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
 
     // Build flat CSR def-use adjacency (`use_start`/`use_edges`) and owning block (`inst_block`)
     // across ALL blocks (reachable + unreachable) once per round in O(N).
-    let mut inst_block = super::scratch_filled(n, NONE);
-    let mut use_counts = super::scratch_filled(n + 1, 0u32);
+    let mut inst_block = alloc::vec![NONE; n];
+    let mut use_counts = alloc::vec![0u32; n + 1];
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         for inst in view.block(Block(b_u32)) {
@@ -914,8 +913,8 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     }
     let use_start = use_counts;
     let total_uses = to_idx(at_u32(&use_start, n));
-    let mut use_fill = super::scratch_filled(n, 0u32);
-    let mut use_edges = super::scratch_filled(total_uses, UseEdge { user: 0, op_k: 0 });
+    let mut use_fill = alloc::vec![0u32; n];
+    let mut use_edges = alloc::vec![UseEdge { user: 0, op_k: 0 }; total_uses];
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         for inst in view.block(Block(b_u32)) {
@@ -935,9 +934,9 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
 
     // Build flat CSR incoming plain edges per block, per-slot plain-target summary, and per-slot
     // reachable non-plain-terminator use lists once per round in O(N).
-    let mut in_edge_counts = super::scratch_filled(blocks + 1, 0u32);
-    let mut slot_plain_target = super::scratch_filled(nslots, SlotPlainTarget::None);
-    let mut slot_use_counts = super::scratch_filled(nslots + 1, 0u32);
+    let mut in_edge_counts = alloc::vec![0u32; blocks + 1];
+    let mut slot_plain_target = alloc::vec![SlotPlainTarget::None; nslots];
+    let mut slot_use_counts = alloc::vec![0u32; nslots + 1];
     for &b in cfg.inner.rpo.iter() {
         for inst in view.block(Block(b)) {
             let op = view.op(inst);
@@ -992,9 +991,8 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     }
     let in_edge_start = in_edge_counts;
     let total_in_edges = to_idx(at_u32(&in_edge_start, blocks));
-    let mut in_edge_fill = super::scratch_filled(blocks, 0u32);
-    let mut in_edge_data =
-        super::scratch_filled(total_in_edges, PlainInEdge { args_start: 0, args_len: 0 });
+    let mut in_edge_fill = alloc::vec![0u32; blocks];
+    let mut in_edge_data = alloc::vec![PlainInEdge { args_start: 0, args_len: 0 }; total_in_edges];
 
     for s in 0..nslots {
         let prev = at_u32(&slot_use_counts, s);
@@ -1004,9 +1002,9 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     }
     let slot_use_start = slot_use_counts;
     let total_slot_uses = to_idx(at_u32(&slot_use_start, nslots));
-    let mut slot_use_fill = super::scratch_filled(nslots, 0u32);
+    let mut slot_use_fill = alloc::vec![0u32; nslots];
     let mut slot_use_data =
-        super::scratch_filled(total_slot_uses, SlotUse { inst: 0, block: 0, op_k: 0, val: 0 });
+        alloc::vec![SlotUse { inst: 0, block: 0, op_k: 0, val: 0 }; total_slot_uses];
 
     for &b in cfg.inner.rpo.iter() {
         for inst in view.block(Block(b)) {
@@ -1055,28 +1053,28 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     }
 
     // Round-level plan state.
-    let mut block_plan = super::scratch_filled(blocks, NONE);
+    let mut block_plan = alloc::vec![NONE; blocks];
     let mut plans = { alloc::vec::Vec::new() };
     let mut plan_fields = { alloc::vec::Vec::new() };
-    let mut drop_inst = super::scratch_filled(n, false);
-    let mut load_to_new_param = super::scratch_filled(n, NONE);
-    let mut claimed_blocks = super::scratch_filled(blocks, false);
-    let mut claimed_slots = super::scratch_filled(nslots, false);
+    let mut drop_inst = alloc::vec![false; n];
+    let mut load_to_new_param = alloc::vec![NONE; n];
+    let mut claimed_blocks = alloc::vec![false; blocks];
+    let mut claimed_slots = alloc::vec![false; nslots];
 
     // Reusable per-candidate scratch buffers (epoch-stamped so clearing is O(1)).
     let mut incoming_slot_offs = { alloc::vec::Vec::new() };
-    let mut derived_epoch: GuardedVec<u32> = super::scratch_filled(n, 0u32);
-    let mut derived_val: GuardedVec<i128> = super::scratch_filled(n, 0i128);
+    let mut derived_epoch: alloc::vec::Vec<u32> = alloc::vec![0u32; n];
+    let mut derived_val: alloc::vec::Vec<i128> = alloc::vec![0i128; n];
     let mut derived_epoch_cur: u32 = 0;
     let mut bfs_work = { alloc::vec::Vec::new() };
     let mut phi_loads = { alloc::vec::Vec::new() };
     let mut phi_ptr_adds = { alloc::vec::Vec::new() };
-    let mut unique_fields: GuardedVec<(i128, u16)> = super::scratch_vec(0);
-    let mut in_set_epoch: GuardedVec<u32> = super::scratch_filled(nslots, 0u32);
+    let mut unique_fields: alloc::vec::Vec<(i128, u16)> = alloc::vec::Vec::with_capacity(0);
+    let mut in_set_epoch: alloc::vec::Vec<u32> = alloc::vec![0u32; nslots];
     let mut in_epoch: u32 = 0;
     let mut in_slots = { alloc::vec::Vec::new() };
-    let mut slot_accesses: GuardedVec<(u32, i128, u16)> = super::scratch_vec(0);
-    let mut nonzeroable = super::scratch_vec(0);
+    let mut slot_accesses: alloc::vec::Vec<(u32, i128, u16)> = alloc::vec::Vec::with_capacity(0);
+    let mut nonzeroable = alloc::vec::Vec::with_capacity(0);
     let mut slot_zerosets = { alloc::vec::Vec::new() };
     let mut copy_partners = { alloc::vec::Vec::new() };
 
@@ -1594,7 +1592,7 @@ fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, Simplif
     // append the new scalar `Op::Param`s to each target block, and emit the corresponding
     // `Op::Load`s right before each incoming predecessor's terminator.
     let mut out = Out::rewrite(view);
-    let mut map = super::scratch_filled(n + plan_fields.len(), NONE);
+    let mut map = alloc::vec![NONE; n + plan_fields.len()];
     let mut edge_loads = { alloc::vec::Vec::new() };
 
     for b in 0..blocks {
@@ -1719,20 +1717,20 @@ struct FieldRec {
 
 /// What the first walk found.
 struct Found {
-    copy_roots: GuardedVec<u32>,
-    partial: GuardedVec<Region>,
+    copy_roots: alloc::vec::Vec<u32>,
+    partial: alloc::vec::Vec<Region>,
     /// Root slot of a resolved address, for removing fully promoted pointer chains.
-    ptr_slot: GuardedVec<u32>,
+    ptr_slot: alloc::vec::Vec<u32>,
     /// Per slot: no accesses promoted.
-    kept: GuardedVec<bool>,
-    accesses: GuardedVec<Access>,
+    kept: alloc::vec::Vec<bool>,
+    accesses: alloc::vec::Vec<Access>,
     /// Per block reached, its accesses: `accesses[start..end]`.
-    block_acc: GuardedVec<(u32, u32)>,
+    block_acc: alloc::vec::Vec<(u32, u32)>,
     /// Per instruction: its access, for a load, store, copy or zeroset of a slot; else [`NONE`].
-    access_of: GuardedVec<u32>,
-    fields: GuardedVec<FieldRec>,
+    access_of: alloc::vec::Vec<u32>,
+    fields: alloc::vec::Vec<FieldRec>,
     /// Per slot: its fields, `fields[first..first + count]`.
-    slot_fields: GuardedVec<(u32, u32)>,
+    slot_fields: alloc::vec::Vec<(u32, u32)>,
 }
 
 impl Found {
@@ -1771,15 +1769,15 @@ impl Found {
 struct Walk<'v> {
     view: View<'v>,
     block: u32,
-    escapes: GuardedVec<(u32, u32)>,
-    kept: GuardedVec<bool>,
+    escapes: alloc::vec::Vec<(u32, u32)>,
+    kept: alloc::vec::Vec<bool>,
     /// Per value: [`NONE`], or its row of `ptrs`: a pointer `offset` bytes into `slot`.
-    ptr_at: GuardedVec<u32>,
-    roots: GuardedVec<u32>,
-    ptrs: GuardedVec<(u32, i128)>,
-    accesses: GuardedVec<Access>,
-    access_of: GuardedVec<u32>,
-    block_acc: GuardedVec<(u32, u32)>,
+    ptr_at: alloc::vec::Vec<u32>,
+    roots: alloc::vec::Vec<u32>,
+    ptrs: alloc::vec::Vec<(u32, i128)>,
+    accesses: alloc::vec::Vec<Access>,
+    access_of: alloc::vec::Vec<u32>,
+    block_acc: alloc::vec::Vec<(u32, u32)>,
 }
 
 impl Walk<'_> {
@@ -1935,7 +1933,7 @@ impl Walk<'_> {
 
 /// Copy partners form undirected components. Resolve them once, then propagate
 /// each round's additional vetoes by marking their representative.
-fn copy_components(slots: usize, accesses: &[Access]) -> GuardedVec<u32> {
+fn copy_components(slots: usize, accesses: &[Access]) -> alloc::vec::Vec<u32> {
     let mut sets = super::mach_egraph::UnionFind::new(slots);
     for _ in 0..slots {
         sets.make_set();
@@ -1945,7 +1943,7 @@ fn copy_components(slots: usize, accesses: &[Access]) -> GuardedVec<u32> {
             sets.union(a.slot, src_slot);
         }
     }
-    let mut roots = super::scratch_vec(slots);
+    let mut roots = alloc::vec::Vec::with_capacity(slots);
     for s in 0..slots {
         roots.push(sets.find(to_u32(s)));
     }
@@ -2045,14 +2043,14 @@ fn scan<'v>(view: View<'v>, cfg: &Cfg) -> Result<Walk<'v>, SimplifyError> {
     let mut w = Walk {
         view,
         block: NONE,
-        escapes: super::scratch_vec(0),
-        kept: super::scratch_filled(slots, false),
-        ptr_at: super::scratch_filled(n, NONE),
+        escapes: alloc::vec::Vec::with_capacity(0),
+        kept: alloc::vec![false; slots],
+        ptr_at: alloc::vec![NONE; n],
         roots: pointer_roots(&view),
-        ptrs: super::scratch_vec(0),
-        accesses: super::scratch_vec(0),
-        access_of: super::scratch_filled(n, NONE),
-        block_acc: super::scratch_filled(blocks, (0u32, 0u32)),
+        ptrs: alloc::vec::Vec::with_capacity(0),
+        accesses: alloc::vec::Vec::with_capacity(0),
+        access_of: alloc::vec![NONE; n],
+        block_acc: alloc::vec![(0u32, 0u32); blocks],
     };
     // Keep tracking addresses so copies propagate this constraint to both slots.
     for (s, slot) in view.slots.iter().enumerate() {
@@ -2096,7 +2094,7 @@ enum Split {
 
 fn split_accesses(scan: &Walk<'_>, cfg: &Cfg) -> Result<Option<Func>, SimplifyError> {
     let view = scan.view;
-    let mut cuts = super::scratch_filled(view.slots.len(), Cuts::default());
+    let mut cuts = alloc::vec![Cuts::default(); view.slots.len()];
     for a in scan.accesses.iter() {
         let s = to_idx(a.slot);
         let layout = cuts.get_mut(s).ok_or_else(|| layout_error(0))?;
@@ -2199,12 +2197,12 @@ fn split_accesses(scan: &Walk<'_>, cfg: &Cfg) -> Result<Option<Func>, SimplifyEr
         }
     }
     let n = view.len();
-    let mut plan = super::scratch_filled(n, Split::Keep);
-    let mut uses: GuardedVec<u8> = super::scratch_vec(0);
-    let mut outside: GuardedVec<bool> = super::scratch_vec(0);
+    let mut plan = alloc::vec![Split::Keep; n];
+    let mut uses: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(0);
+    let mut outside: alloc::vec::Vec<bool> = alloc::vec::Vec::with_capacity(0);
     if cuts.iter().any(|c| !c.skip && c.floats != 0) {
-        uses = super::scratch_filled(n, 0u8);
-        outside = super::scratch_filled(n, false);
+        uses = alloc::vec![0u8; n];
+        outside = alloc::vec![false; n];
         for b in 0..view.blocks() {
             let cold = cfg.reachable(to_u32(b)) && loops.depth(to_u32(b)) == 0;
             for at in view.block(Block(to_u32(b))) {
@@ -2330,12 +2328,12 @@ fn find(w: Walk<'_>, cfg: &Cfg) -> Result<Found, SimplifyError> {
     let copy_roots = if accesses.iter().any(|a| matches!(a.kind, Kind::Copy { .. })) {
         copy_components(slots, &accesses)
     } else {
-        super::scratch_vec(0)
+        alloc::vec::Vec::with_capacity(0)
     };
     propagate_kept_copies(&mut kept, &copy_roots);
 
     // Direct scalar fields `(slot, offset, ty)` of slots not kept, plus copy/zeroset presence.
-    let mut cand: GuardedVec<(u32, i128, u16)> = super::scratch_vec(0);
+    let mut cand: alloc::vec::Vec<(u32, i128, u16)> = alloc::vec::Vec::with_capacity(0);
     let mut any_copy = false;
     let mut any_zeroset = false;
     for access in accesses.iter() {
@@ -2482,7 +2480,7 @@ fn find(w: Walk<'_>, cfg: &Cfg) -> Result<Found, SimplifyError> {
 
     // A `ZeroSet` that straddles any field, or touches a non-zeroable field, keeps its slot.
     if any_zeroset {
-        let mut nonzeroable = super::scratch_vec(0);
+        let mut nonzeroable = alloc::vec::Vec::with_capacity(0);
         index_nonzeroable(&cand, &mut nonzeroable);
         for access in accesses.iter() {
             let Kind::ZeroSet { len } = access.kind else { continue };
@@ -2499,8 +2497,8 @@ fn find(w: Walk<'_>, cfg: &Cfg) -> Result<Found, SimplifyError> {
     propagate_kept_copies(&mut kept, &copy_roots);
 
     // The fields of the slots not kept, in (slot, offset, type) order.
-    let mut fields = super::scratch_vec(0);
-    let mut slot_fields = super::scratch_filled(slots, (0u32, 0u32));
+    let mut fields = alloc::vec::Vec::with_capacity(0);
+    let mut slot_fields = alloc::vec![(0u32, 0u32); slots];
     for &(slot, offset, ty_raw) in cand.iter() {
         if kept.get(to_idx(slot)).copied().unwrap_or(true) {
             continue;
@@ -2539,7 +2537,7 @@ fn find(w: Walk<'_>, cfg: &Cfg) -> Result<Found, SimplifyError> {
         fields,
         slot_fields,
         ptr_slot,
-        partial: super::scratch_vec(0),
+        partial: alloc::vec::Vec::with_capacity(0),
     };
     if !escapes.is_empty() {
         found.plan_regions(view, cfg, &escapes)?;
@@ -2570,13 +2568,13 @@ fn exact_writeback_width(offset: i128, end: i128, ty: Ty, ptr_bits: u32) -> bool
 
 struct Region {
     slot: u32,
-    escaped: GuardedVec<bool>,
-    boundary: GuardedVec<bool>,
+    escaped: alloc::vec::Vec<bool>,
+    boundary: alloc::vec::Vec<bool>,
 }
 
 struct PlannedRegion {
     region: Region,
-    fields: GuardedVec<FieldRec>,
+    fields: alloc::vec::Vec<FieldRec>,
     store_backs: usize,
 }
 
@@ -2587,7 +2585,7 @@ impl Found {
         cfg: &Cfg,
         escapes: &[(u32, u32)],
     ) -> Result<(), SimplifyError> {
-        let mut candidates = super::scratch_filled(view.slots.len(), false);
+        let mut candidates = alloc::vec![false; view.slots.len()];
         // RPO starts at entry. Let its escapes veto every later candidate.
         for &(slot, b) in escapes.iter().rev() {
             *candidates.get_mut(to_idx(slot)).ok_or_else(|| layout_error(0))? = b != 0;
@@ -2599,15 +2597,15 @@ impl Found {
                 *candidates.get_mut(to_idx(a.slot)).ok_or_else(|| layout_error(0))? = false;
             }
         }
-        let mut planned: GuardedVec<PlannedRegion> = super::scratch_vec(0);
+        let mut planned: alloc::vec::Vec<PlannedRegion> = alloc::vec::Vec::with_capacity(0);
         let mut total_store_backs = 0usize;
         for (s, _) in candidates.iter().enumerate().filter(|&(_, &yes)| yes).take(MAX_REGIONS) {
             let slot = to_u32(s);
             if is_shared_slot(view.slots.get(s).ok_or_else(|| layout_error(0))?) {
                 continue;
             }
-            let mut escaped = super::scratch_filled(view.blocks(), false);
-            let mut work = super::scratch_vec(0);
+            let mut escaped = alloc::vec![false; view.blocks()];
+            let mut work = alloc::vec::Vec::with_capacity(0);
             for &(other, b) in escapes {
                 if slot == other
                     && !escaped.get(to_idx(b)).copied().ok_or_else(|| layout_error(0))?
@@ -2627,7 +2625,7 @@ impl Found {
             if escaped.get(0).copied().ok_or_else(|| layout_error(0))? {
                 continue;
             }
-            let mut boundary = super::scratch_filled(view.blocks(), false);
+            let mut boundary = alloc::vec![false; view.blocks()];
             let mut boundary_edges = 0usize;
             let mut supported = true;
             for &b in cfg.inner.rpo.iter() {
@@ -2712,10 +2710,10 @@ impl Found {
         view: &View<'_>,
         cfg: &Cfg,
         r: &Region,
-    ) -> Option<GuardedVec<FieldRec>> {
+    ) -> Option<alloc::vec::Vec<FieldRec>> {
         let slot = r.slot;
         let size = i128::from(view.slots.get(to_idx(slot))?.size);
-        let mut fields: GuardedVec<FieldRec> = super::scratch_vec(0);
+        let mut fields: alloc::vec::Vec<FieldRec> = alloc::vec::Vec::with_capacity(0);
         let mut accesses = 0usize;
         for &b in cfg.inner.rpo.iter() {
             if r.escaped.get(to_idx(b)).copied()? {
@@ -2763,8 +2761,8 @@ impl Found {
         if accesses <= fields.len() {
             return None;
         }
-        let mut seen = super::scratch_filled(view.blocks(), NONE);
-        let mut work = super::scratch_vec(0);
+        let mut seen = alloc::vec![NONE; view.blocks()];
+        let mut work = alloc::vec::Vec::with_capacity(0);
         for (fi, f) in fields.iter().enumerate() {
             let tag = to_u32(fi);
             work.push(0u32);
@@ -2797,8 +2795,8 @@ impl Found {
 
 /// The new block parameters: per block, `field[start[b]..start[b + 1]]`, by rising field.
 struct Phis {
-    start: GuardedVec<u32>,
-    field: GuardedVec<u32>,
+    start: alloc::vec::Vec<u32>,
+    field: alloc::vec::Vec<u32>,
 }
 
 impl Phis {
@@ -2817,13 +2815,13 @@ fn place(view: &View<'_>, cfg: &Cfg, found: &mut Found) -> Result<Phis, Simplify
     let blocks = view.blocks();
     let nfields = found.fields.len();
     // Defining blocks and blocks reading a field before writing it, as (field, block).
-    let mut defs: GuardedVec<(u32, u32)> = super::scratch_vec(0);
-    let mut uses: GuardedVec<(u32, u32)> = super::scratch_vec(0);
-    let mut stamp = super::scratch_filled(nfields, NONE);
+    let mut defs: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
+    let mut uses: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
+    let mut stamp = alloc::vec![NONE; nfields];
     // A lifetime reset defines the entire slot. Keep one stamp per slot,
     // and test its block only when a field is actually live on an edge.
-    let mut reset_stamp = super::scratch_filled(found.slot_fields.len(), NONE);
-    let mut resets: GuardedVec<(u32, u32)> = super::scratch_vec(0);
+    let mut reset_stamp = alloc::vec![NONE; found.slot_fields.len()];
+    let mut resets: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
     for &b in cfg.inner.rpo.iter() {
         let (start, end) =
             found.block_acc.get(to_idx(b)).copied().ok_or_else(|| layout_error(0))?;
@@ -2923,16 +2921,15 @@ fn place(view: &View<'_>, cfg: &Cfg, found: &mut Found) -> Result<Phis, Simplify
     // roots. Deepest first, each root claims its part of the live CFG once per field.
     use core::cmp::Reverse;
     let mut roots = alloc::collections::BinaryHeap::new();
-    let mut def_mark = super::scratch_filled(blocks, NONE);
+    let mut def_mark = alloc::vec![NONE; blocks];
     // (field, first live outgoing edge). Index the live edges as we walk backwards
     // so a wide switch doesn't scan all its dead arms again for each field. Each
     // live-in block is popped once, so these indices fit the CFG's u32 edge space.
-    let mut live = super::scratch_filled(blocks, (NONE, NONE));
+    let mut live = alloc::vec![(NONE, NONE); blocks];
     let mut edges = { alloc::vec::Vec::new() };
-    let (mut work_mark, mut phi_mark) =
-        (super::scratch_filled(blocks, NONE), super::scratch_filled(blocks, NONE));
+    let (mut work_mark, mut phi_mark) = (alloc::vec![NONE; blocks], alloc::vec![NONE; blocks]);
     let mut work = { alloc::vec::Vec::new() };
-    let mut placed: GuardedVec<(u32, u32)> = super::scratch_vec(0);
+    let mut placed: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
     let (mut d, mut u) = (0, 0);
     for f in 0..to_u32(nfields) {
         edges.clear();
@@ -3028,7 +3025,7 @@ fn place(view: &View<'_>, cfg: &Cfg, found: &mut Found) -> Result<Phis, Simplify
             .is_some_and(|field| !found.kept.get(to_idx(field.slot)).copied().unwrap_or(true))
     });
     placed.sort_unstable();
-    let mut start = super::scratch_filled(blocks + 1, 0u32);
+    let mut start = alloc::vec![0u32; blocks + 1];
     for &(y, _) in placed.iter() {
         let count = start.get_mut(to_idx(y) + 1).ok_or_else(|| layout_error(0))?;
         *count = count.checked_add(1).ok_or_else(|| layout_error(0))?;
@@ -3038,7 +3035,7 @@ fn place(view: &View<'_>, cfg: &Cfg, found: &mut Found) -> Result<Phis, Simplify
         let next = start.get_mut(b + 1).ok_or_else(|| layout_error(0))?;
         *next = next.checked_add(prev).ok_or_else(|| layout_error(0))?;
     }
-    let mut field = super::scratch_vec(placed.len());
+    let mut field = alloc::vec::Vec::with_capacity(placed.len());
     for &(_, f) in placed.iter() {
         field.push(f);
     }
@@ -3062,9 +3059,9 @@ enum Undo {
 }
 
 struct Reaching {
-    fields: GuardedVec<(u32, Def)>,
-    generation: GuardedVec<u32>,
-    undo: GuardedVec<Undo>,
+    fields: alloc::vec::Vec<(u32, Def)>,
+    generation: alloc::vec::Vec<u32>,
+    undo: alloc::vec::Vec<Undo>,
 }
 
 impl Reaching {
@@ -3102,14 +3099,14 @@ impl Reaching {
 }
 
 struct Renamed {
-    writebacks: GuardedVec<(u32, u32, Def)>,
+    writebacks: alloc::vec::Vec<(u32, u32, Def)>,
     /// Per access: for a load, what it reads.
-    load_def: GuardedVec<Def>,
+    load_def: alloc::vec::Vec<Def>,
     /// The new arguments of every plain edge of every reached block, in operand order.
-    edge_args: GuardedVec<Def>,
+    edge_args: alloc::vec::Vec<Def>,
     /// Per block: where its terminator's new arguments start in `edge_args`; [`NONE`] for an
     /// unreachable block, whose new arguments are undefined.
-    edge_at: GuardedVec<u32>,
+    edge_at: alloc::vec::Vec<u32>,
 }
 
 /// One walk down the dominator tree, an explicit stack and an undo log of field values.
@@ -3122,15 +3119,15 @@ fn rename(
 ) -> Result<Renamed, SimplifyError> {
     let blocks = view.blocks();
     let mut cur = Reaching {
-        fields: super::scratch_filled(found.fields.len(), (0, Def::Undef)),
-        generation: super::scratch_filled(found.slot_fields.len(), 0),
-        undo: super::scratch_vec(0),
+        fields: alloc::vec![(0, Def::Undef); found.fields.len()],
+        generation: alloc::vec![0; found.slot_fields.len()],
+        undo: alloc::vec::Vec::with_capacity(0),
     };
     let mut copy_snap = { alloc::vec::Vec::new() };
-    let mut load_def = super::scratch_filled(found.accesses.len(), Def::Undef);
-    let mut edge_args = super::scratch_vec(0);
-    let mut edge_at = super::scratch_filled(blocks, NONE);
-    let mut writebacks = super::scratch_vec(0);
+    let mut load_def = alloc::vec![Def::Undef; found.accesses.len()];
+    let mut edge_args = alloc::vec::Vec::with_capacity(0);
+    let mut edge_at = alloc::vec![NONE; blocks];
+    let mut writebacks = alloc::vec::Vec::with_capacity(0);
     // (block, undo length at its entry, its next child).
     let mut stack = { alloc::vec::Vec::new() };
     let mut enter = if blocks > 0 { Some(0u32) } else { None };
@@ -3258,7 +3255,7 @@ fn emit_splits(view: &View<'_>, plan: &[Split]) -> Result<Func, SimplifyError> {
     if ids >= to_idx(NONE) {
         return Err(SimplifyError::Refused { inst: 0, what: "more split values than LIR numbers" });
     }
-    let mut map = super::scratch_filled(ids, NONE);
+    let mut map = alloc::vec![NONE; ids];
     let mut out = Out::rewrite(view);
     for b in 0..view.blocks() {
         out.func.block_starts.push(to_u32(out.func.ops.len()));
@@ -3361,7 +3358,7 @@ struct Out {
     /// The places holding an input value's number (or `len + k` for new parameter `k`), to
     /// be its number here once every block is written: (index, in `data` rather than
     /// `extra`, the input instruction it is an operand of).
-    fixups: GuardedVec<(u32, bool, u32)>,
+    fixups: alloc::vec::Vec<(u32, bool, u32)>,
 }
 
 impl Out {
@@ -3376,7 +3373,7 @@ impl Out {
         func.locs.clear();
         func.block_starts.clear();
         func.block_kinds.clear();
-        Self { func, fixups: super::scratch_vec(0) }
+        Self { func, fixups: alloc::vec::Vec::with_capacity(0) }
     }
 
     fn finish_rewrite(mut self, map: &[u32], redirect: &[u32]) -> Result<Func, SimplifyError> {
@@ -3428,7 +3425,7 @@ impl Out {
         map: &[u32],
         n: usize,
     ) -> Result<(), SimplifyError> {
-        let mut targets = super::scratch_vec(0);
+        let mut targets = alloc::vec::Vec::with_capacity(0);
         let mut writes = renamed.writebacks.as_slice();
         while let Some(&(source, ..)) = writes.first() {
             let count = writes.iter().take_while(|w| w.0 == source).count();
@@ -4002,7 +3999,7 @@ fn emit(
     let func = &mut out.func;
     func.slots.clear();
     func.variables.clear();
-    let mut slot_row = super::scratch_filled(view.slots.len(), NONE);
+    let mut slot_row = alloc::vec![NONE; view.slots.len()];
     for (slot, rec) in view.slots.iter().enumerate() {
         if found.kept.get(slot).copied().ok_or_else(|| layout_error(0))?
             || found.partial.iter().any(|r| to_idx(r.slot) == slot)
@@ -4021,9 +4018,9 @@ fn emit(
     }
     let replaced = |slot: u32| at_none(&slot_row, to_idx(slot)) == NONE;
     // Per input value (and `n + k` for new parameter `k`): its number here.
-    let mut map = super::scratch_filled(n + phis.field.len(), NONE);
+    let mut map = alloc::vec![NONE; n + phis.field.len()];
     // Per input value: the value a replaced load stands for, to follow before `map`.
-    let mut redirect = super::scratch_filled(n, NONE);
+    let mut redirect = alloc::vec![NONE; n];
     let mut cache = { alloc::vec::Vec::new() };
     let mut zero_cache = { alloc::vec::Vec::new() };
     let mut extras = { alloc::vec::Vec::new() };

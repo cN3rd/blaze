@@ -22,7 +22,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, zero stored-allocator ADTs.
 
-use crate::{GuardedVec, guard_filled, scratch_vec};
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -158,7 +157,7 @@ pub fn defunctionalize(
     }
 
     let mut stats = DefuncStats::default();
-    let mut by_inst = guard_filled(view.len(), usize::MAX);
+    let mut by_inst = alloc::vec![usize::MAX; view.len()];
     let mut invalid = Set::with_hasher(FixedState::default());
     for (index, site) in sites.iter().enumerate() {
         // The first occurrence wins even if its proof is invalid.
@@ -173,9 +172,9 @@ pub fn defunctionalize(
         stats.sites_analyzed = stats.sites_analyzed.saturating_add(1);
     }
 
-    let mut arm_by_ref = guard_filled(view.refs.len(), (NONE, NONE));
-    let mut plans = scratch_vec(0);
-    let mut blk_map = scratch_vec(view.blocks());
+    let mut arm_by_ref = alloc::vec![(NONE, NONE); view.refs.len()];
+    let mut plans = alloc::vec::Vec::with_capacity(0);
+    let mut blk_map = alloc::vec::Vec::with_capacity(view.blocks());
     let mut next = 0u32;
     for b in 0..view.blocks() {
         blk_map.push(next);
@@ -237,7 +236,7 @@ pub fn defunctionalize_auto(
     max_targets: u32,
     default_policy: ClosedDefault,
 ) -> Result<(Func, DefuncStats), SimplifyError> {
-    let mut calls = scratch_vec(0);
+    let mut calls = alloc::vec::Vec::with_capacity(0);
     let mut analyzed = 0u32;
     for ci in 0..view.len() {
         if view.op(ci) == Op::CallIndirect {
@@ -248,7 +247,7 @@ pub fn defunctionalize_auto(
         }
     }
     let index = TraceIndex::new(&view, &calls, to_idx(max_targets.max(1)))?;
-    let mut sites = scratch_vec(calls.len());
+    let mut sites = alloc::vec::Vec::with_capacity(calls.len());
     for &(call_inst, sig, fp) in calls.iter() {
         let candidates = index.targets(fp).ok_or(SimplifyError::Refused {
             inst: to_idx(call_inst),
@@ -285,9 +284,9 @@ fn trace_root(view: &View<'_>, ci: usize) -> Option<(u32, SigId, u32)> {
 /// have exactly the same reachable leaves. Compute that union once per SCC,
 /// including failures, so no query needs to walk a shared subgraph again.
 struct TraceIndex {
-    node: GuardedVec<u32>,
-    ranges: GuardedVec<core::ops::Range<usize>>,
-    refs: GuardedVec<RefId>,
+    node: alloc::vec::Vec<u32>,
+    ranges: alloc::vec::Vec<core::ops::Range<usize>>,
+    refs: alloc::vec::Vec<RefId>,
 }
 
 impl TraceIndex {
@@ -302,18 +301,18 @@ impl TraceIndex {
         cap: usize,
     ) -> Result<Self, SimplifyError> {
         let invalid = || SimplifyError::Refused { inst: 0, what: "invalid defunc trace graph" };
-        let mut node = scratch_vec(0);
-        let mut ranges = scratch_vec(0);
-        let mut refs = scratch_vec(0);
+        let mut node = alloc::vec::Vec::with_capacity(0);
+        let mut ranges = alloc::vec::Vec::with_capacity(0);
+        let mut refs = alloc::vec::Vec::with_capacity(0);
         if calls.is_empty() {
             return Ok(Self { node, ranges, refs });
         }
-        node = guard_filled(view.len(), NONE);
-        let mut values = scratch_vec(0);
-        let mut offsets = scratch_vec(0);
-        let mut edges = scratch_vec(0);
+        node = alloc::vec![NONE; view.len()];
+        let mut values = alloc::vec::Vec::with_capacity(0);
+        let mut offsets = alloc::vec::Vec::with_capacity(0);
+        let mut edges = alloc::vec::Vec::with_capacity(0);
         let mut incoming_index = None;
-        let mut intern = |v: u32, values: &mut GuardedVec<u32>| {
+        let mut intern = |v: u32, values: &mut alloc::vec::Vec<u32>| {
             let id = node.get_mut(to_idx(v))?;
             if *id == NONE {
                 *id = u32_of(values.len());
@@ -333,8 +332,8 @@ impl TraceIndex {
                 && incoming_index.is_none()
                 && view.block_starts.get(1).is_some_and(|&start| v >= start)
             {
-                let all = guard_filled(view.blocks(), true);
-                let choices = guard_filled(view.len(), NONE);
+                let all = alloc::vec![true; view.blocks()];
+                let choices = alloc::vec![NONE; view.len()];
                 incoming_index = Some(incoming(view, &all, &choices)?);
             }
             let start = edges.len();
@@ -367,8 +366,8 @@ impl TraceIndex {
             edges.get(start..end)
         };
         let order = crate::lto::checked_sccs(values.len(), &offsets, &edges).ok_or_else(invalid)?;
-        let mut component = guard_filled(values.len(), NONE);
-        let mut seen = guard_filled(view.refs.len(), NONE);
+        let mut component = alloc::vec![NONE; values.len()];
+        let mut seen = alloc::vec![NONE; view.refs.len()];
         ranges.resize(values.len(), 0..0);
         for k in 0..order.len() {
             let members = order.component(k);
@@ -442,7 +441,7 @@ fn trace_inputs(
     v: u32,
     op: Op,
     incoming_index: Option<&Incoming>,
-    edges: &mut GuardedVec<u32>,
+    edges: &mut alloc::vec::Vec<u32>,
 ) -> Option<()> {
     let vi = to_idx(v);
     if op == Op::Freeze {
@@ -474,8 +473,8 @@ fn trace_inputs(
 
 struct Plan<'a> {
     site: DefuncSite<'a>,
-    cands: GuardedVec<RefId>,
-    tag_arms: GuardedVec<u32>,
+    cands: alloc::vec::Vec<RefId>,
+    tag_arms: alloc::vec::Vec<u32>,
     direct: bool,
 }
 
@@ -513,8 +512,8 @@ fn plan_site<'a>(
         }
     }
     // Unique instruction stamps avoid clearing a reference-sized map per site.
-    let mut cands = scratch_vec(site.candidates.len().min(view.refs.len()));
-    let mut tag_arms = scratch_vec(0);
+    let mut cands = alloc::vec::Vec::with_capacity(site.candidates.len().min(view.refs.len()));
+    let mut tag_arms = alloc::vec::Vec::with_capacity(0);
     for &r in site.candidates {
         if !is_valid_func_ref(view, r) {
             return None;
@@ -568,8 +567,8 @@ fn emit_batch(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = guard_filled(view.len(), NONE);
-    let mut fixups: GuardedVec<ValFixup> = scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; view.len()];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     let push_inst = |f: &mut Func, op: Op, fl: Flags, ty: Ty, data: u32, loc: u32| -> u32 {
         let idx = u32_of(f.ops.len());
@@ -633,7 +632,7 @@ fn emit_batch(
             let args = tail.get(..to_idx(argc_u32)).ok_or_else(invalid)?;
             let loc = at(view.locs, ci, 0);
             let fp_emit = EmitVal::resolve(&val_map, fp_val);
-            let mut args_emit = scratch_vec(args.len());
+            let mut args_emit = alloc::vec::Vec::with_capacity(args.len());
             for &old_arg in args {
                 args_emit.push(EmitVal::resolve(&val_map, old_arg));
             }

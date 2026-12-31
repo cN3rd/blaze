@@ -21,14 +21,14 @@ use super::{
     SimplifyError, at_u16, at_u32,
     dce::{Item, NONE, coalesce_cfg, copy_remapped_checked, dead, each},
     decode::{BoolMode, const_int, disjoint_or_const},
-    scratch_filled, scratch_vec, to_idx, to_u32,
+    to_idx, to_u32,
     value_info::{
         ValFact, ValueInfo, constant_refinement, eval_icmp_facts, eval_overflow_flag,
         scalar_int_width, width_mask,
     },
 };
 use crate::{
-    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Ty, View,
+    Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
     arith::{compare, mask},
     cfg::CfgAnalysis,
     verify,
@@ -1537,17 +1537,17 @@ struct FirstBound {
 }
 
 struct ActiveFacts {
-    facts: GuardedVec<RelFact>,
+    facts: alloc::vec::Vec<RelFact>,
     pairs: Map<(u32, u32), u32, FixedState>,
-    pair_links: GuardedVec<FactLink>,
-    head: GuardedVec<u32>,
-    deg: GuardedVec<u32>,
-    links: GuardedVec<FactLink>,
-    const_head: GuardedVec<u32>,
-    const_links: GuardedVec<ConstantBounds>,
-    first: GuardedVec<FirstBound>,
-    bool_state: GuardedVec<u8>,
-    bool_undo: GuardedVec<(u32, u8)>,
+    pair_links: alloc::vec::Vec<FactLink>,
+    head: alloc::vec::Vec<u32>,
+    deg: alloc::vec::Vec<u32>,
+    links: alloc::vec::Vec<FactLink>,
+    const_head: alloc::vec::Vec<u32>,
+    const_links: alloc::vec::Vec<ConstantBounds>,
+    first: alloc::vec::Vec<FirstBound>,
+    bool_state: alloc::vec::Vec<u8>,
+    bool_undo: alloc::vec::Vec<(u32, u8)>,
     #[cfg(test)]
     work_ops: core::cell::Cell<usize>,
 }
@@ -1555,17 +1555,17 @@ struct ActiveFacts {
 impl ActiveFacts {
     fn new(len: usize) -> Self {
         Self {
-            facts: scratch_vec(0),
+            facts: alloc::vec::Vec::with_capacity(0),
             pairs: Map::with_hasher(FixedState::default()),
-            pair_links: scratch_vec(0),
-            head: scratch_filled(len, NONE),
-            deg: scratch_filled(len, 0),
-            links: scratch_vec(0),
-            const_head: scratch_filled(len, NONE),
-            const_links: scratch_vec(0),
-            first: scratch_filled(len, FirstBound { affine: NONE, ugt_nonconst: NONE }),
-            bool_state: scratch_filled(len, 0),
-            bool_undo: scratch_vec(0),
+            pair_links: alloc::vec::Vec::with_capacity(0),
+            head: alloc::vec![NONE; len],
+            deg: alloc::vec![0; len],
+            links: alloc::vec::Vec::with_capacity(0),
+            const_head: alloc::vec![NONE; len],
+            const_links: alloc::vec::Vec::with_capacity(0),
+            first: alloc::vec![FirstBound { affine: NONE, ugt_nonconst: NONE }; len],
+            bool_state: alloc::vec![0; len],
+            bool_undo: alloc::vec::Vec::with_capacity(0),
             #[cfg(test)]
             work_ops: core::cell::Cell::new(0),
         }
@@ -1970,11 +1970,11 @@ fn unique_branch(view: &View<'_>, cfg: &CfgAnalysis, b: u32) -> Option<BranchFac
 
 struct FactScopes {
     active: ActiveFacts,
-    edge_intersect_fact: GuardedVec<Option<RelFact>>,
-    branches: GuardedVec<Option<BranchFacts>>,
-    ranges: GuardedVec<core::ops::Range<usize>>,
-    derived: GuardedVec<RelFact>,
-    path: GuardedVec<u32>,
+    edge_intersect_fact: alloc::vec::Vec<Option<RelFact>>,
+    branches: alloc::vec::Vec<Option<BranchFacts>>,
+    ranges: alloc::vec::Vec<core::ops::Range<usize>>,
+    derived: alloc::vec::Vec<RelFact>,
+    path: alloc::vec::Vec<u32>,
 }
 
 impl FactScopes {
@@ -2533,7 +2533,7 @@ fn derive_header(
     view: View<'_>,
     cfg: &CfgInfo<'_>,
     scopes: &mut FactScopes,
-    entry_edges: &mut GuardedVec<(u32, u32, u32)>,
+    entry_edges: &mut alloc::vec::Vec<(u32, u32, u32)>,
     h_u32: u32,
 ) -> Result<(), SimplifyError> {
     let context = BoundContext { view: &view, cfg };
@@ -2859,7 +2859,7 @@ fn eliminate_impl(
     }
 
     // Build instruction-to-block ownership, canonical CFG/dominator analysis, and `ValueInfo`.
-    let mut inst_block = scratch_filled(len, 0u32);
+    let mut inst_block = alloc::vec![0u32; len];
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -2871,8 +2871,8 @@ fn eliminate_impl(
     let dom_converged = cfg_analysis.dom_settled;
     let cfg = CfgInfo { cfg: &cfg_analysis, inst_block: &inst_block };
 
-    let mut edge_intersect_fact = scratch_filled(blocks, None);
-    let mut branches = scratch_filled(blocks, None);
+    let mut edge_intersect_fact = alloc::vec![None; blocks];
+    let mut branches = alloc::vec![None; blocks];
     // Edge-intersection `Ult(p_a, p_b | inv_b)` on block parameters (covers rotated do-while loops
     // like `if 0 < len { do { ... } while lo < hi; }` and `if 1 < len { do { ... } while i < len; }`
     // where every incoming edge is guarded by `Ult`).
@@ -2974,8 +2974,8 @@ fn eliminate_impl(
     // Fold comparisons, overflow flags and branches whose truth is statically implied,
     // and rewrite masked bounds checks (`Ult(x & (len - 1), len)` -> `Ne(len, 0)`) into
     // loop-invariant zero checks on `len`!
-    let mut folded_const = scratch_filled(len, None::<bool>);
-    let mut rewritten_icmp = scratch_filled(len, None::<IcmpRewrite>);
+    let mut folded_const = alloc::vec![None::<bool>; len];
+    let mut rewritten_icmp = alloc::vec![None::<IcmpRewrite>; len];
     let mut eliminated = 0u32;
 
     {
@@ -2985,11 +2985,11 @@ fn eliminate_impl(
                 active: ActiveFacts::new(len),
                 edge_intersect_fact,
                 branches,
-                ranges: scratch_filled(blocks, 0usize..0usize),
-                derived: scratch_vec(0),
-                path: scratch_vec(0),
+                ranges: alloc::vec![0usize..0usize; blocks],
+                derived: alloc::vec::Vec::with_capacity(0),
+                path: alloc::vec::Vec::with_capacity(0),
             };
-            let mut entry_edges = scratch_vec(0);
+            let mut entry_edges = alloc::vec::Vec::with_capacity(0);
             // The first zero of each type dominates all later uses in entry and all
             // reachable non-entry blocks. Cache absence as well as presence.
             let mut entry_zero: Map<u16, u32, FixedState> = Map::with_hasher(FixedState::default());
@@ -3127,7 +3127,7 @@ fn eliminate_impl(
                 Ok(())
             };
 
-            let mut stack = scratch_vec(0);
+            let mut stack = alloc::vec::Vec::with_capacity(0);
             stack.push(DfsEvent::Enter(0));
             while let Some(event) = stack.pop() {
                 match event {
@@ -3169,7 +3169,7 @@ fn eliminate_impl(
     // when zero instructions in any other block reference a value defined in `m` (params, `Iconst`,
     // `Icmp`, or `Invoke`/`InvokeIndirect`/`AsmBr` values defined at `m`'s head), including uses
     // passed as `Jump`/`Br`/`Switch` edge arguments (`Item::Edge`).
-    let mut block_used_externally = scratch_filled(blocks, false);
+    let mut block_used_externally = alloc::vec![false; blocks];
     let def_block_of = |vi: usize| -> u32 {
         let op = view.op(vi);
         if matches!(op, Op::Invoke | Op::InvokeIndirect | Op::AsmBr) {
@@ -3208,7 +3208,7 @@ fn eliminate_impl(
         }
     }
 
-    let mut threadable = scratch_vec::<Option<ThreadTarget>>(blocks);
+    let mut threadable = alloc::vec::Vec::<Option<ThreadTarget>>::with_capacity(blocks);
     for b in 0..blocks {
         let mut info = None;
         let b32 = to_u32(b);
@@ -3288,7 +3288,7 @@ fn eliminate_impl(
     }
 
     // Check which `Op::Jump` terminators can be threaded directly through `threadable[tgt]`.
-    let mut threaded_jumps = scratch_filled(len, None::<(u32, bool)>);
+    let mut threaded_jumps = alloc::vec![None::<(u32, bool)>; len];
     for b in 0..blocks {
         if !cfg_analysis.is_reachable(to_u32(b)) {
             continue;
@@ -3339,7 +3339,7 @@ fn eliminate_impl(
 
     // Precompute old-inst -> new-inst mapping before emission so extra `Iconst(0)` insertions
     // stay exact across all blocks and value references.
-    let mut val_map = scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut out_len: usize = 0;
     for b in 0..blocks {
         for inst in view.block(Block(to_u32(b))) {
@@ -3471,8 +3471,7 @@ fn eliminate_impl(
 mod tests {
     use super::{
         CfgInfo, RelFact, at_u32, const_int, decompose_add_const, eliminate_redundant_checks,
-        eliminate_redundant_checks_with_work, eval_fact, scratch_filled, scratch_vec, to_idx,
-        to_u32,
+        eliminate_redundant_checks_with_work, eval_fact, to_idx, to_u32,
     };
     use crate::eval::{self, Outcome, Val};
     use crate::{
@@ -3652,14 +3651,14 @@ mod tests {
     fn guard_chain_fact_work_scales_linearly() {
         fn measure(blocks: usize, assume_nonzero: bool) -> usize {
             let mut b = Builder::<Full>::new(64);
-            let params = scratch_filled(blocks + 1, Param::of(Ty::I64));
+            let params = alloc::vec![Param::of(Ty::I64); blocks + 1];
             let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I1)]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             let fail = b.create_block(BlockKind::Normal);
             b.begin(entry);
             let len = b.param(Ty::I64);
-            let mut indices = scratch_vec(blocks);
+            let mut indices = alloc::vec::Vec::with_capacity(blocks);
             for _ in 0..blocks {
                 indices.push(b.param(Ty::I64));
             }
@@ -3741,7 +3740,7 @@ mod tests {
         assert_eq!(decompose_add_const(&view, unknown.0), (unknown.0, 0));
 
         let dom = CfgAnalysis::build(&view);
-        let blocks = scratch_filled(view.len(), 0u32);
+        let blocks = alloc::vec![0u32; view.len()];
         let cfg = CfgInfo { cfg: &dom, inst_block: &blocks };
         let facts = [
             RelFact { cond: IntCond::Ult, a: scaled.0, b: limit12.0 },

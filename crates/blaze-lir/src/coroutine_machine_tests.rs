@@ -127,8 +127,8 @@ fn build_escaping_slot_body() -> (Func, MachineShape, SlotId) {
 }
 
 /// Collects every constant tag value stored to `tag_offset` in `view`.
-fn tag_stores(view: View<'_>, tag_offset: u32) -> crate::GuardedVec<u32> {
-    let mut stored = crate::guard_vec(Vec::new());
+fn tag_stores(view: View<'_>, tag_offset: u32) -> alloc::vec::Vec<u32> {
+    let mut stored = Vec::new();
     for inst in 0..view.len() {
         if view.op(inst) != Op::Store {
             continue;
@@ -146,13 +146,13 @@ fn tag_stores(view: View<'_>, tag_offset: u32) -> crate::GuardedVec<u32> {
 }
 
 /// Extracts `(tag, target_block)` pairs from the entry `Op::Switch` of `step`.
-fn entry_switch_cases(view: View<'_>) -> crate::GuardedVec<(u32, Block)> {
+fn entry_switch_cases(view: View<'_>) -> alloc::vec::Vec<(u32, Block)> {
     let term = view.terminator(Block(0));
     assert_eq!(view.op(term), Op::Switch, "step entry must dispatch on state tag");
     let mut o = view.operands(term);
     let scrutinee = o.value();
     let _default = o.target();
-    let mut cases = crate::guard_vec(Vec::new());
+    let mut cases = Vec::new();
     for (words, target) in o.cases(scrutinee) {
         if let Some(&tag) = words.first() {
             cases.push((tag, target.block));

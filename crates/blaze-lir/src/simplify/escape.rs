@@ -129,7 +129,7 @@ pub fn summarize_escape(view: View<'_>) -> EscapeSummary {
 /// Direct calls can be refined by LTO. Keep their contribution separate even when the
 /// same parameter also escapes locally, and retain the provenance needed to filter arguments.
 pub(crate) struct EscapeSources {
-    pub(crate) taint: crate::GuardedVec<u64>,
+    pub(crate) taint: alloc::vec::Vec<u64>,
     pub(crate) local: u64,
     pub(crate) calls: u64,
 }
@@ -142,8 +142,8 @@ fn propagate<T: Copy + Eq>(
     empty: T,
     mut join: impl FnMut(T, T, usize) -> T,
 ) -> Option<()> {
-    let mut heads = super::scratch_filled(view.len(), usize::MAX);
-    let mut links = super::scratch_vec(0);
+    let mut heads = alloc::vec![usize::MAX; view.len()];
+    let mut links = alloc::vec::Vec::with_capacity(0);
     let mut complete = true;
     let mut link = |src: u32, dst: usize| {
         let Some(head) = heads.get_mut(to_idx(src)) else {
@@ -327,8 +327,8 @@ fn propagate<T: Copy + Eq>(
     if !complete {
         return None;
     }
-    let mut queued = super::scratch_filled(state.len(), false);
-    let mut work = super::scratch_vec(0);
+    let mut queued = alloc::vec![false; state.len()];
+    let mut work = alloc::vec::Vec::with_capacity(0);
     for (i, (&value, pending)) in state.iter().zip(queued.iter_mut()).enumerate() {
         if value != empty {
             work.push(i);
@@ -360,7 +360,7 @@ fn propagate<T: Copy + Eq>(
 pub(crate) fn escape_sources(view: View<'_>) -> EscapeSources {
     let len = view.len();
     // Per-SSA-value bitmask of entry parameters (0..64) from which this value may be derived.
-    let mut taint = super::scratch_filled(len, 0u64);
+    let mut taint = alloc::vec![0u64; len];
     let entry_params = view.params(Block(0));
     for (k, inst) in entry_params.enumerate() {
         if k < 64 {
@@ -648,7 +648,7 @@ pub fn promote_heap_to_stack(
 
     let inst_block = scratch_owners(&view);
     let mut stats = EscapeStats::default();
-    let mut cands = super::scratch_vec(0);
+    let mut cands = alloc::vec::Vec::with_capacity(0);
 
     // Step 1: Discover candidate fixed-size `Op::Call` allocations.
     for inst in 0..len {
@@ -691,14 +691,12 @@ pub fn promote_heap_to_stack(
                 u32_to_u8(al.trailing_zeros())
             }
         };
-        cands
-            .try_push(Candidate {
-                inst,
-                block: at_u32(&inst_block, inst),
-                size: u128_to_u32(sz),
-                align_log2,
-            })
-            .map_err(|failure| SimplifyError::allocation(inst, "escape candidates", failure))?;
+        cands.push(Candidate {
+            inst,
+            block: at_u32(&inst_block, inst),
+            size: u128_to_u32(sz),
+            align_log2,
+        });
     }
 
     if cands.is_empty() {
@@ -707,8 +705,8 @@ pub fn promote_heap_to_stack(
 
     // A candidate reaching an edge already has a path to its destination.
     // The reverse path exists exactly when the two blocks share an SCC.
-    let mut offsets = super::scratch_vec(0);
-    let mut successors = super::scratch_vec(0);
+    let mut offsets = alloc::vec::Vec::with_capacity(0);
+    let mut successors = alloc::vec::Vec::with_capacity(0);
     offsets.push(0);
     for b in 0..blocks {
         crate::cfg::for_each_succ(&view, to_u32(b), |dst| successors.push(dst));
@@ -717,7 +715,7 @@ pub fn promote_heap_to_stack(
     let component = {
         let components = crate::lto::checked_sccs(blocks, &offsets, &successors)
             .ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis graph" })?;
-        let mut component = super::scratch_filled(blocks, NONE);
+        let mut component = alloc::vec![NONE; blocks];
         for k in 0..components.len() {
             for &b in components.component(k) {
                 *component.get_mut(to_idx(b)).ok_or(SimplifyError::Refused {
@@ -730,8 +728,8 @@ pub fn promote_heap_to_stack(
     };
 
     // Step 2 (Phase A): Monotone fixed-point propagation of candidate pointer origins.
-    let mut origin = super::scratch_filled(len, Origin::None);
-    let mut escaped = super::scratch_filled(cands.len(), false);
+    let mut origin = alloc::vec![Origin::None; len];
+    let mut escaped = alloc::vec![false; cands.len()];
     for (id, cand) in cands.iter().enumerate() {
         set_at(&mut origin, cand.inst, Origin::Cand { id: to_u32(id), is_base: true });
     }
@@ -748,7 +746,7 @@ pub fn promote_heap_to_stack(
     .ok_or(SimplifyError::Refused { inst: 0, what: "invalid escape analysis provenance edge" })?;
 
     // Step 3 (Phase B): Sound escape verification and dealloc matching on stabilized origins.
-    let mut dealloc_cand = super::scratch_filled(len, NONE);
+    let mut dealloc_cand = alloc::vec![NONE; len];
     let mark_escaped = |v: u32, origin: &[Origin], escaped: &mut [bool]| {
         if let Origin::Cand { id, .. } = at_origin(origin, to_idx(v)) {
             set_at(escaped, to_idx(id), true);
@@ -1020,8 +1018,8 @@ pub fn promote_heap_to_stack(
     }
 
     // Count promotable allocations.
-    let mut promote_slot = super::scratch_filled(len, NONE);
-    let mut elided = super::scratch_filled(len, false);
+    let mut promote_slot = alloc::vec![NONE; len];
+    let mut elided = alloc::vec![false; len];
     let base_slot_count = to_u32(view.slots.len());
     let mut next_slot = base_slot_count;
 
@@ -1069,7 +1067,7 @@ pub fn promote_heap_to_stack(
         }
     }
 
-    let mut val_map = super::scratch_filled(len, NONE);
+    let mut val_map = alloc::vec![NONE; len];
     let mut next_val = 0u32;
     for inst in 0..len {
         if !at_bool(&elided, inst) {

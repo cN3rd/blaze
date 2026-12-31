@@ -470,7 +470,7 @@ fn switch_covers_range(view: &View<'_>, inst: usize, lo: u64, hi: u64) -> bool {
     let Ok(span_usize) = usize::try_from(span) else {
         return false;
     };
-    let mut covered = super::scratch_filled(span_usize, false);
+    let mut covered = alloc::vec![false; span_usize];
     let width = to_idx(Ty(at_u16(view.tys, scrutinee)).const_words());
     let mut p = cases_at + 1;
     let lo128 = u128::from(lo);
@@ -570,7 +570,7 @@ fn apply_proofs(
         return Ok(SemProofOutput { func: view.to_func_in(), stats: SemProofStats::default() });
     }
 
-    if core::alloc::Layout::array::<crate::GuardedVec<u32>>(blocks).is_err()
+    if core::alloc::Layout::array::<alloc::vec::Vec<u32>>(blocks).is_err()
         || core::alloc::Layout::array::<Option<(u64, u64)>>(len).is_err()
         || core::alloc::Layout::array::<AvailableCall>(len).is_err()
     {
@@ -582,7 +582,7 @@ fn apply_proofs(
     let mut stats = SemProofStats::default();
 
     // Map each instruction to its owning block.
-    let mut block_of = super::scratch_filled(len, 0u32);
+    let mut block_of = alloc::vec![0u32; len];
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -596,9 +596,9 @@ fn apply_proofs(
     // -------------------------------------------------------------------------
     // Phase 1: Seed entry parameter proofs & propagate through `Zext`/`Freeze`.
     // -------------------------------------------------------------------------
-    let mut val_non_zero = super::scratch_filled(len, false);
-    let mut val_range = super::scratch_filled(len, None::<(u64, u64)>);
-    let mut val_no_alias = super::scratch_filled(len, false);
+    let mut val_non_zero = alloc::vec![false; len];
+    let mut val_range = alloc::vec![None::<(u64, u64)>; len];
+    let mut val_no_alias = alloc::vec![false; len];
 
     let entry_params = view.params(Block(0));
     for proof in proofs {
@@ -661,8 +661,8 @@ fn apply_proofs(
     // Phase 2: Fold `Op::Icmp` using `NonZero` and `[lo, hi]` proofs, and mark
     // exhaustive `Op::Switch` defaults for elision.
     // -------------------------------------------------------------------------
-    let mut folded_icmp = super::scratch_filled(len, None);
-    let mut elide_switch_default = super::scratch_filled(len, false);
+    let mut folded_icmp = alloc::vec![None; len];
+    let mut elide_switch_default = alloc::vec![false; len];
 
     for b in 0..blocks {
         let b32 = to_u32(b);
@@ -724,8 +724,8 @@ fn apply_proofs(
     // -------------------------------------------------------------------------
     // Phase 3: Summarize memory and call eligibility once, then plan LICM.
     // -------------------------------------------------------------------------
-    let mut effects = super::scratch_filled(len, Effect::Other);
-    let mut writes = super::scratch_filled(blocks, false);
+    let mut effects = alloc::vec![Effect::Other; len];
+    let mut writes = alloc::vec![false; blocks];
     let mut call_count = 0usize;
     for &b in &dom.rpo {
         for inst in view.block(Block(b)) {
@@ -739,10 +739,10 @@ fn apply_proofs(
         }
     }
 
-    let mut hoist_into = super::scratch_vec::<crate::GuardedVec<u32>>(blocks);
+    let mut hoist_into = alloc::vec::Vec::<alloc::vec::Vec<u32>>::with_capacity(blocks);
     for _ in 0..blocks {
         {
-            hoist_into.push(super::scratch_vec(0))
+            hoist_into.push(alloc::vec::Vec::with_capacity(0))
         };
     }
     let mut effective_block = { alloc::vec::Vec::with_capacity(len) };
@@ -751,9 +751,9 @@ fn apply_proofs(
             effective_block.push(def_block_of(&view, &block_of, v))
         };
     }
-    let mut hoisted = super::scratch_filled(len, false);
-    let mut parent = super::scratch_filled(blocks, NONE);
-    let mut members = super::scratch_vec::<u32>(0);
+    let mut hoisted = alloc::vec![false; len];
+    let mut parent = alloc::vec![NONE; blocks];
+    let mut members = alloc::vec::Vec::<u32>::with_capacity(0);
     // Reverse RPO visits inner headers first. A natural loop's reachable
     // predecessors below the header are dominated by the header: any bypass
     // would also reach its latch without going through the header.
@@ -862,11 +862,11 @@ fn apply_proofs(
     // Phase 4: GVN in final definition order. CfgAnalysis::dominates uses
     // Euler timestamps. Pop sibling scopes once, irrespective of tree depth.
     // Hash collisions always require an exact signature and argument check.
-    let mut alias = super::scratch_filled(len, NONE);
-    let mut removed = super::scratch_filled(len, false);
-    let mut heads = super::scratch_filled(call_count.max(1), NONE);
-    let mut active = super::scratch_vec::<AvailableCall>(0);
-    let mut dstack = super::scratch_vec::<u32>(0);
+    let mut alias = alloc::vec![NONE; len];
+    let mut removed = alloc::vec![false; len];
+    let mut heads = alloc::vec![NONE; call_count.max(1)];
+    let mut active = alloc::vec::Vec::<AvailableCall>::with_capacity(0);
+    let mut dstack = alloc::vec::Vec::<u32>::with_capacity(0);
     if call_count != 0 {
         {
             dstack.push(0)
@@ -976,8 +976,8 @@ fn apply_proofs(
     let need_cold_unreach = stats.switch_defaults_elided > 0;
     let cold_unreach_blk = to_u32(blocks);
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut val_fixups = super::scratch_vec::<ValFixup>(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut val_fixups = alloc::vec::Vec::<ValFixup>::with_capacity(0);
     // Resolve aliases before deferring a use so the fixup names the surviving definition.
     let mut copy = |inst: usize, val_map: &[u32], func: &mut Func, edges: EdgeEdit<'_>| {
         copy_recording_fixups(

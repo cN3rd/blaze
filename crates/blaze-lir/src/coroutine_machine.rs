@@ -23,13 +23,11 @@
 
 use core::fmt;
 
-use crate::{GuardedVec, guard_vec};
-
 use crate::{
     Block, Func, Op, Scalar, Ty, Value, View,
     coroutine::{
         CoroutineError, OwnedLayout, Panics, Plant, Saved, Shape, Split, StateLayout,
-        SuspendPointId, index_word, reach, successors, try_filled, try_scratch_vec,
+        SuspendPointId, index_word, reach, successors,
     },
     func::{NONE, SlotId},
 };
@@ -198,8 +196,8 @@ pub fn check_durable_frame_with_handles(
     if ids.len() > points {
         return Err(DurableViolation::ExtraSuspendPointId { point: layout.points });
     }
-    let mut stamps = guard_vec(alloc::vec::Vec::new());
-    stamps.try_reserve_exact(points).map_err(DurableViolation::StampAllocation)?;
+    let mut stamps = alloc::vec::Vec::new();
+    stamps.reserve_exact(points);
     for (point, &id) in (0..layout.points).zip(ids.iter()) {
         stamps.push((id, point));
     }
@@ -492,7 +490,7 @@ pub fn split_machine_with_plant(
 
     // Reject any dead Op::Suspend whose resume block is unreachable from entry.
     let roots = suspends.len().checked_add(1).ok_or(CoroutineError::TooLarge)?;
-    let mut drop_roots = try_scratch_vec(roots)?;
+    let mut drop_roots = alloc::vec::Vec::with_capacity(roots);
     drop_roots.push(shape.unresumed.0);
     for s in suspends.iter() {
         drop_roots.push(s.cancel);
@@ -546,8 +544,8 @@ struct SuspendAt {
 fn collect_suspends(
     view: &View<'_>,
     in_poll: &[bool],
-) -> Result<GuardedVec<SuspendAt>, CoroutineError> {
-    let mut suspends = guard_vec(alloc::vec::Vec::new());
+) -> Result<alloc::vec::Vec<SuspendAt>, CoroutineError> {
+    let mut suspends = alloc::vec::Vec::new();
     for (b, &reachable) in in_poll.iter().enumerate() {
         if !reachable {
             continue;
@@ -560,7 +558,7 @@ fn collect_suspends(
             let resume = o.block().0;
             let cancel = o.block().0;
             let suspend = SuspendAt { point, inst: to_u32(term), block: b_u32, resume, cancel };
-            suspends.try_push(suspend).map_err(|e| CoroutineError::Allocation(e))?;
+            suspends.push(suspend);
         }
     }
     suspends.sort_unstable_by_key(|s| (s.point, s.inst));
@@ -592,10 +590,10 @@ fn check_no_slot_addr_across_suspend(
     let cells = crate::coroutine::matrix_words(blocks, words)?;
 
     // Per-block transfer functions: last SlotAddr/SlotDead per slot in the block.
-    let mut gen_bits = try_filled(cells, 0u64)?;
-    let mut kill_bits = try_filled(cells, 0u64)?;
-    let mut at_start = try_filled(cells, 0u64)?;
-    let mut at_end = try_filled(cells, 0u64)?;
+    let mut gen_bits = alloc::vec![0u64; cells];
+    let mut kill_bits = alloc::vec![0u64; cells];
+    let mut at_start = alloc::vec![0u64; cells];
+    let mut at_end = alloc::vec![0u64; cells];
 
     for (b, &reachable) in in_poll.iter().enumerate() {
         if !reachable {
@@ -627,8 +625,8 @@ fn check_no_slot_addr_across_suspend(
     }
 
     // Least fixed point via bounded iterative worklist (monotone bitset union).
-    let mut queued = try_filled(blocks, false)?;
-    let mut work = try_scratch_vec(blocks)?;
+    let mut queued = alloc::vec![false; blocks];
+    let mut work = alloc::vec::Vec::with_capacity(blocks);
     for (b, &reachable) in in_poll.iter().enumerate().rev() {
         if reachable {
             *queued.get_mut(b).ok_or(CoroutineError::TooLarge)? = true;
@@ -706,7 +704,7 @@ fn check_no_slot_addr_ssa_crossing(
 ) -> Result<(), MachineError> {
     let blocks = view.blocks();
     let roots = suspends.len().checked_add(1).ok_or(CoroutineError::TooLarge)?;
-    let mut drop_roots = try_scratch_vec(roots)?;
+    let mut drop_roots = alloc::vec::Vec::with_capacity(roots);
     if shape.unresumed.index() < blocks {
         drop_roots.push(shape.unresumed.0);
     }
@@ -715,7 +713,7 @@ fn check_no_slot_addr_ssa_crossing(
     }
     let in_drop = reach(view, &drop_roots, true)?;
 
-    let mut block_of = try_filled(view.len(), NONE)?;
+    let mut block_of = alloc::vec![NONE; view.len()];
     let mut has_slot_addr = false;
     for b in 0..blocks {
         let poll_b = *in_poll.get(b).ok_or(CoroutineError::TooLarge)?;
@@ -736,7 +734,7 @@ fn check_no_slot_addr_ssa_crossing(
     }
 
     // Associate shared resume and cancel entries with their first suspension.
-    let mut after = try_filled(blocks, None::<&SuspendAt>)?;
+    let mut after = alloc::vec![None::<&SuspendAt>; blocks];
     for s in suspends {
         for block in [s.resume, s.cancel] {
             let _ = after
@@ -747,7 +745,7 @@ fn check_no_slot_addr_ssa_crossing(
     }
 
     // Build CSR predecessor table over held blocks.
-    let mut starts = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
+    let mut starts = alloc::vec![0u32; blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?];
     for b in 0..blocks {
         if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
             || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
@@ -771,8 +769,8 @@ fn check_no_slot_addr_ssa_crossing(
         *count = total;
     }
     let total_preds = crate::index(total);
-    let mut preds = try_filled(total_preds, 0u32)?;
-    let mut cursor = try_filled(blocks, 0u32)?;
+    let mut preds = alloc::vec![0u32; total_preds];
+    let mut cursor = alloc::vec![0u32; blocks];
     cursor.copy_from_slice(starts.get(..blocks).ok_or(CoroutineError::TooLarge)?);
     for b in 0..blocks {
         if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
@@ -794,7 +792,7 @@ fn check_no_slot_addr_ssa_crossing(
     }
 
     // Collect cross-block uses of `Op::SlotAddr` values.
-    let mut uses: GuardedVec<(u32, u32)> = guard_vec(alloc::vec::Vec::new());
+    let mut uses: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::new();
     for b in 0..blocks {
         if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
             || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
@@ -803,18 +801,13 @@ fn check_no_slot_addr_ssa_crossing(
         }
         let b_u32 = index_word(b)?;
         for at in view.block(Block(b_u32)) {
-            let mut result = Ok(());
             view.try_each_value(at, |val| {
                 let v_idx = crate::index(val);
-                if result.is_ok()
-                    && view.op(v_idx) == Op::SlotAddr
-                    && block_of.get(v_idx).copied() != Some(b_u32)
-                {
-                    result = uses.try_push((val, b_u32)).map_err(|e| CoroutineError::Allocation(e));
+                if view.op(v_idx) == Op::SlotAddr && block_of.get(v_idx).copied() != Some(b_u32) {
+                    uses.push((val, b_u32));
                 }
             })
             .ok_or(CoroutineError::TooLarge)?;
-            result?;
         }
     }
     if uses.is_empty() {
@@ -823,8 +816,8 @@ fn check_no_slot_addr_ssa_crossing(
     uses.sort_unstable();
     uses.dedup();
 
-    let mut passed = try_filled(blocks, NONE)?;
-    let mut work = try_scratch_vec(blocks)?;
+    let mut passed = alloc::vec![NONE; blocks];
+    let mut work = alloc::vec::Vec::with_capacity(blocks);
     let mut i = 0;
     while let Some(&(val, _)) = uses.get(i) {
         let made_in = *block_of.get(crate::index(val)).ok_or(CoroutineError::TooLarge)?;
@@ -873,15 +866,15 @@ fn extract_edges(
     suspends: &[SuspendAt],
 ) -> Result<alloc::vec::Vec<MachineEdge>, CoroutineError> {
     let blocks = view.blocks();
-    let mut seen = try_filled(blocks, false)?;
-    let mut work = try_scratch_vec(blocks)?;
-    let mut edges = guard_vec(alloc::vec::Vec::new());
+    let mut seen = alloc::vec![false; blocks];
+    let mut work = alloc::vec::Vec::with_capacity(blocks);
+    let mut edges = alloc::vec::Vec::new();
 
     // A suspend's point number is its rank in the sorted list. Resolve it once per block,
     // including when several states can step to the same suspension.
     // A representable count keeps every zero-based rank strictly below NONE.
     index_word(suspends.len())?;
-    let mut point_at = try_filled(blocks, NONE)?;
+    let mut point_at = alloc::vec![NONE; blocks];
     for (rank, s) in suspends.iter().enumerate() {
         *point_at.get_mut(crate::index(s.block)).ok_or(CoroutineError::TooLarge)? =
             index_word(rank)?;
@@ -897,7 +890,7 @@ fn extract_edges(
 
     edges.sort_unstable();
     edges.dedup();
-    Ok(edges.into_inner())
+    Ok(edges)
 }
 
 #[derive(Clone, Copy)]
@@ -912,8 +905,8 @@ fn walk_edges(
     from_point: Option<u32>,
     path: Path<'_>,
     seen: &mut [bool],
-    work: &mut GuardedVec<u32>,
-    edges: &mut GuardedVec<MachineEdge>,
+    work: &mut alloc::vec::Vec<u32>,
+    edges: &mut alloc::vec::Vec<MachineEdge>,
 ) -> Result<(), CoroutineError> {
     // All roots and successors have already passed verification. Keep the visited
     // blocks in the queue so reset work is proportional to this state's walk.
@@ -939,9 +932,7 @@ fn walk_edges(
             }
         };
         if let Some((kind, to_point)) = edge {
-            edges
-                .try_push(MachineEdge { from_point, to_point, kind })
-                .map_err(|e| CoroutineError::Allocation(e))?;
+            edges.push(MachineEdge { from_point, to_point, kind });
         } else {
             let mut valid = true;
             successors(view, term, |to, cancel| {

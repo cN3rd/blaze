@@ -673,7 +673,7 @@ impl PgoSiteTable {
 
     fn try_finish(self) -> Result<Self, alloc::collections::TryReserveError> {
         self.canonicalize(|candidates, targets| {
-            candidates.try_reserve(targets.len())?;
+            candidates.reserve(targets.len());
             candidates.extend_from_slice(targets);
             Ok(())
         })
@@ -1419,13 +1419,13 @@ impl ProjectedPortableWeights<'_> {
         default_weight: u64,
     ) -> Result<PgoSiteTable, alloc::collections::TryReserveError> {
         let mut table = PgoSiteTable::empty(default_weight);
-        table.bodies.try_reserve_exact(self.bodies.len())?;
+        table.bodies.reserve_exact(self.bodies.len());
         for b in self.bodies() {
             if let Some(body) = resolve_body(b.key) {
                 table.bodies.push(BodyWeight { body, weight: b.weight });
             }
         }
-        table.sites.try_reserve_exact(self.calls.len())?;
+        table.sites.reserve_exact(self.calls.len());
         for c in self.calls() {
             if let Some(caller) = resolve_body(c.key.caller) {
                 table.sites.push(SiteEntry {
@@ -1435,7 +1435,7 @@ impl ProjectedPortableWeights<'_> {
                 });
             }
         }
-        table.indirect_sites.try_reserve_exact(self.indirects.len())?;
+        table.indirect_sites.reserve_exact(self.indirects.len());
         for ind in self.indirects() {
             if let Some(caller) = resolve_body(ind.key.caller) {
                 let entry = IndirectSiteEntry::projected(
@@ -1461,9 +1461,9 @@ impl ProjectedPortableWeights<'_> {
         let mut table = PgoSiteTable::empty(default_weight);
         let mut stats = StaleMatchStats::ZERO;
         let mut old_to_new = scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0);
-        table.bodies.try_reserve_exact(targets.len())?;
-        table.identities.try_reserve_exact(targets.len())?;
-        old_to_new.try_reserve_exact(targets.len())?;
+        table.bodies.reserve_exact(targets.len());
+        table.identities.reserve_exact(targets.len());
+        old_to_new.reserve_exact(targets.len());
         for &(body, query) in targets {
             let id = BodyIdentity {
                 body,

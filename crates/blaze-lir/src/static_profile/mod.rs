@@ -2156,10 +2156,10 @@ mod tests {
                 // Re-import ci_shard_0 10 times in a row: MUST stay bit-identical (zero double-counting).
                 let empty = PortablePgo::empty();
                 let mut acc = must_ok(baseline.join(&empty), "clone via empty join");
-                empty.free();
+                drop(empty);
                 for _ in 0..10 {
                     let next = must_ok(acc.join(&ci_shard_0), "reimport");
-                    acc.free();
+                    drop(acc);
                     acc = next;
                 }
                 let acc = acc;
@@ -2300,7 +2300,7 @@ mod tests {
                     let verified = must_ok(decode_blzpgo(bytes.as_slice()), "decode empty");
                     assert!(verified.is_empty());
                 }
-                empty.free();
+                drop(empty);
             })()
         };
         ();

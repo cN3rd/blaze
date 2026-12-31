@@ -10,8 +10,7 @@ use super::{
     to_idx, to_u32,
 };
 use crate::{
-    Block, Flags, Func, Op, VerifyError, View, cfg::for_each_succ, func::SlotKind, guard_vec,
-    verify_in,
+    Block, Flags, Func, Op, VerifyError, View, cfg::for_each_succ, func::SlotKind, verify_in,
 };
 
 const WIDTH: usize = 64;
@@ -42,7 +41,7 @@ pub fn color_stack(view: View<'_>) -> Result<Option<Func>, VerifyError> {
         return Ok(None);
     }
     let alias = AliasAnalysis::analyze(&view);
-    let mut ids = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
+    let mut ids = { Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) };
     let mut selected = 0usize;
     for inst in 0..view.len() {
         if view.op(inst) != Op::SlotLive {
@@ -70,11 +69,10 @@ pub fn color_stack(view: View<'_>) -> Result<Option<Func>, VerifyError> {
 
     let words = crate::arith::ceil_div_usize(selected, WIDTH);
     let bit = |id: usize| 1u64 << (id % WIDTH);
-    let mut conflicts = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) });
+    let mut conflicts = { Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) };
     let mut rejected = [0u64; MAX_WORDS];
-    let mut incoming = guard_vec({
-        Vec::from_iter(core::iter::repeat_n(Scopes::default(), view.blocks() * words))
-    });
+    let mut incoming =
+        { Vec::from_iter(core::iter::repeat_n(Scopes::default(), view.blocks() * words)) };
     let entry = incoming.get_mut(..words).ok_or_else(invalid)?;
     for scope in entry.iter_mut() {
         scope.closed = u64::MAX;
@@ -82,7 +80,7 @@ pub fn color_stack(view: View<'_>) -> Result<Option<Func>, VerifyError> {
     entry.last_mut().ok_or_else(invalid)?.closed >>= words * WIDTH - selected;
     let mut scratch = [Scopes::default(); MAX_WORDS];
     let state = scratch.get_mut(..words).ok_or_else(invalid)?;
-    let mut work = guard_vec({ Vec::with_capacity(view.blocks()) });
+    let mut work = { Vec::with_capacity(view.blocks()) };
     work.push(0u32);
     while let Some(block) = work.pop() {
         let start = to_idx(block).checked_mul(words).ok_or_else(invalid)?;
@@ -194,10 +192,9 @@ pub fn color_stack(view: View<'_>) -> Result<Option<Func>, VerifyError> {
     // since growing an earlier slot could push an intervening aligned slot
     // across a padding boundary.
     // Verified slot alignments are exponents in 0..32.
-    let mut colors =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, to_idx(u32::BITS) * words)) });
-    let mut color_of = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, selected)) });
-    let mut owner = guard_vec({ Vec::from_iter(core::iter::repeat_n(0usize, selected)) });
+    let mut colors = { Vec::from_iter(core::iter::repeat_n(0u64, to_idx(u32::BITS) * words)) };
+    let mut color_of = { Vec::from_iter(core::iter::repeat_n(NONE, selected)) };
+    let mut owner = { Vec::from_iter(core::iter::repeat_n(0usize, selected)) };
     let mut merged = false;
     for (slot, &id) in ids.iter().enumerate() {
         if id == NONE {
@@ -256,7 +253,7 @@ pub fn color_stack(view: View<'_>) -> Result<Option<Func>, VerifyError> {
     // reference rows and control flow, including unreachable blocks.
     let mut out = view.to_func_in();
     out.slots.clear();
-    let mut remap = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
+    let mut remap = { Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) };
     for (slot, &row) in view.slots.iter().enumerate() {
         let id = *ids.get(slot).ok_or_else(invalid)?;
         if id != NONE {

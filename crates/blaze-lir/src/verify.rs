@@ -26,14 +26,12 @@ use core::fmt;
 use alloc::vec::Vec;
 
 use crate::{
-    GuardedVec,
     cfg::CfgAnalysis,
     flags::{Flags, Ordering},
     func::{
         AsmOperandKind, AsmPieceRec, Block, BlockKind, Conv, Ext, MemAttrsRec, NONE, ParamKind,
         PositionField, RefKind, SCOPE_IN, SigId, SigRec, SlotKind, Value, View,
     },
-    guard_vec,
     op::{
         End, Field, GpuBuiltinKind, GpuDerivKind, Layout, Op, Operands, RayQueryKind, Res,
         SubgroupKind, TexSampleKind, Values, WalkError, Word, gpu_barrier, walk,
@@ -914,8 +912,8 @@ fn block_id(b: usize) -> Result<u32> {
 }
 
 /// The block of each instruction, by layout.
-fn block_of(view: &View<'_>) -> Result<GuardedVec<u32>> {
-    let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) });
+fn block_of(view: &View<'_>) -> Result<alloc::vec::Vec<u32>> {
+    let mut of = { Vec::from_iter(core::iter::repeat_n(0u32, view.len())) };
     for b in 0..view.blocks() {
         let id = block_id(b)?;
         of.get_mut(view.block(Block(id))).ok_or_else(|| block(b, "invalid block range"))?.fill(id);
@@ -1033,8 +1031,7 @@ fn semantics(view: &View<'_>) -> Result {
         Ordinary,
         Return,
     }
-    let mut incoming =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) });
+    let mut incoming = { Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) };
     for b in 0..view.blocks() {
         let b_u32 = block_id(b)?;
         let mut bad = None;
@@ -1141,8 +1138,8 @@ pub(crate) fn verify_gpu_function(
     }
     let is_fragment = own_conv == Some(Conv::GpuFragment);
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
-    let mut val_level = guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) });
-    let mut required = guard_vec(Vec::new());
+    let mut val_level = { Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) };
+    let mut required = Vec::new();
     // Classify stage legality, result uniformity floors and convergence in one exhaustive pass.
     for (at, level) in val_level.iter_mut().enumerate() {
         let op = view.op(at);
@@ -1398,7 +1395,7 @@ pub(crate) fn verify_gpu_function(
     if skip_convergence_plant || required.is_empty() {
         return Ok(());
     }
-    let mut blk_level = guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) });
+    let mut blk_level = { Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) };
     verify_gpu_convergence(view, cfg, of, &mut val_level, &mut blk_level)?;
     for &(at, req) in required.iter() {
         let b = *of.get(at).ok_or_else(|| func("missing instruction block"))?;
@@ -1446,8 +1443,8 @@ fn verify_gpu_convergence(
     val_level: &mut [u8],
     blk_level: &mut [u8],
 ) -> Result {
-    let mut first = guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) });
-    let mut uses = guard_vec(Vec::new());
+    let mut first = { Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) };
+    let mut uses = Vec::new();
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
         if let Some(head) = first.get_mut(def) {
@@ -1497,14 +1494,14 @@ fn verify_gpu_convergence(
     let Ok(exit) = u32::try_from(view.blocks()) else {
         return Err(func("GPU exit block overflow"));
     };
-    let mut next = guard_vec({ Vec::with_capacity(postdom.blocks) });
+    let mut next = { Vec::with_capacity(postdom.blocks) };
     for b in 0..postdom.blocks {
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));
         };
         next.push(id)
     }
-    let mut work = guard_vec(Vec::new());
+    let mut work = Vec::new();
     for level in [VARYING, SUBGROUP] {
         for (at, &seed) in val_level.iter().enumerate() {
             if seed == level
@@ -2290,7 +2287,7 @@ fn types(
         Op::Jump | Op::Unreachable | Op::Trap => Ok(()),
         Op::Br => need(t(o.value()) == Ty::I1, "a branch on a value that is not i1"),
         Op::Switch => {
-            let mut seen = guard_vec(Vec::new());
+            let mut seen = Vec::new();
             check_literal(view, o, op, ty, |value| seen.push(value))?;
             seen.sort_unstable();
             need(seen.windows(2).all(|it| it.first() != it.last()), "two cases of one value")

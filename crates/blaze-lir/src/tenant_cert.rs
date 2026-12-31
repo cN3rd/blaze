@@ -26,7 +26,6 @@
 
 use core::fmt;
 
-use crate::{GuardedVec, guard_vec};
 use blaze_ids::{ContentId, Hasher};
 
 use crate::{
@@ -572,7 +571,7 @@ impl TenantCert {
         &self,
         out: &mut alloc::vec::Vec<u8>,
     ) -> Result<(), alloc::collections::TryReserveError> {
-        out.try_reserve(CERT_WIRE_BYTES)?;
+        out.reserve(CERT_WIRE_BYTES);
         out.extend_from_slice(&self.encode_fixed());
         Ok(())
     }
@@ -823,8 +822,8 @@ pub fn verify_fuel_coverage(view: View<'_>) -> Result<FuelProof, TenantViolation
         Visited,
     }
     let mut color = proof_column(blocks, Color::Unvisited)?;
-    let mut stack = crate::scratch_vec::<(u32, usize)>(0);
-    stack.try_reserve_exact(blocks).map_err(TenantViolation::Allocation)?;
+    let mut stack = alloc::vec::Vec::<(u32, usize)>::with_capacity(0);
+    stack.reserve_exact(blocks);
 
     for &start in cfg.rpo.iter() {
         let si = crate::index(start);
@@ -867,7 +866,7 @@ pub fn verify_fuel_coverage(view: View<'_>) -> Result<FuelProof, TenantViolation
     })
 }
 
-fn proof_column<T: Clone>(len: usize, initial: T) -> Result<GuardedVec<T>, TenantViolation> {
+fn proof_column<T: Clone>(len: usize, initial: T) -> Result<alloc::vec::Vec<T>, TenantViolation> {
     let column = {
         {
             let item = initial;
@@ -879,7 +878,7 @@ fn proof_column<T: Clone>(len: usize, initial: T) -> Result<GuardedVec<T>, Tenan
             })
         }
     };
-    Ok(guard_vec(column.map_err(TenantViolation::Allocation)?))
+    Ok(column.map_err(TenantViolation::Allocation)?)
 }
 
 // Both coverage proofs rely on visiting every reachable block. An incomplete
@@ -1256,18 +1255,17 @@ fn bounded_index(view: &View<'_>, cond: Value) -> Option<Value> {
 fn load_safety(
     view: &View<'_>,
     cfg: &CfgAnalysis,
-) -> Result<GuardedVec<(LoadSafety, Option<Value>)>, TenantViolation> {
+) -> Result<alloc::vec::Vec<(LoadSafety, Option<Value>)>, TenantViolation> {
     enum Visit {
         Enter(u32),
         Restore(Value, Bound),
     }
 
-    let mut work = guard_vec(alloc::vec::Vec::new());
+    let mut work = alloc::vec::Vec::new();
     let mut bounds = proof_column(view.len(), Bound::Unknown)?;
     let mut pointers = proof_column(view.len(), LoadSafety::StaticOrBce)?;
     let mut loads = proof_column(view.len(), (LoadSafety::StaticOrBce, None))?;
-    let refused = TenantViolation::Allocation;
-    work.try_push(Visit::Enter(0)).map_err(refused)?;
+    work.push(Visit::Enter(0));
     while let Some(event) = work.pop() {
         let b = match event {
             Visit::Enter(b) => b,
@@ -1290,7 +1288,7 @@ fn load_safety(
                     if let Some(index) = bounded_index(view, cond) {
                         let old = *bounds.get(index.index()).ok_or(TenantViolation::TooLarge)?;
                         if !matches!(old, Bound::Assumed) {
-                            work.try_push(Visit::Restore(index, old)).map_err(refused)?;
+                            work.push(Visit::Restore(index, old));
                             *bounds.get_mut(index.index()).ok_or(TenantViolation::TooLarge)? =
                                 Bound::TrueEdge(cond);
                         }
@@ -1303,7 +1301,7 @@ fn load_safety(
             if op == Op::Assume {
                 if let Some(index) = bounded_index(view, view.operands(inst).value()) {
                     let old = *bounds.get(index.index()).ok_or(TenantViolation::TooLarge)?;
-                    work.try_push(Visit::Restore(index, old)).map_err(refused)?;
+                    work.push(Visit::Restore(index, old));
                     *bounds.get_mut(index.index()).ok_or(TenantViolation::TooLarge)? =
                         Bound::Assumed;
                 }
@@ -1366,7 +1364,7 @@ fn load_safety(
             }
         }
         for &child in cfg.dom_children(b).iter().rev() {
-            work.try_push(Visit::Enter(child)).map_err(refused)?;
+            work.push(Visit::Enter(child));
         }
     }
     Ok(loads)
@@ -1535,7 +1533,7 @@ pub fn harden_spectre(
     out.features.extend_from_slice(view.features);
 
     let mut val_map = proof_column(view.len(), NONE)?;
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..view.blocks() {
         let Ok(b_u32) = u32::try_from(b) else {
@@ -1792,7 +1790,7 @@ pub fn mark_speculative_load_hardening(func: &mut Func) -> Result<SlhMarkReport,
     out.features.extend_from_slice(view.features);
 
     let mut val_map = proof_column(view.len(), NONE)?;
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..view.blocks() {
         let Ok(b_u32) = u32::try_from(b) else {
@@ -1890,14 +1888,12 @@ fn push_mapped_val(
     out: &mut Func,
     old_val: u32,
     val_map: &[u32],
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> Result<(), TenantViolation> {
     let mapped = *val_map.get(crate::index(old_val)).ok_or(TenantViolation::TooLarge)?;
     let pos = out.extra.len();
     if mapped == NONE {
-        fixups
-            .try_push(ValFixup::Extra { pos, old_val })
-            .map_err(|refused| TenantViolation::Allocation(refused))?;
+        fixups.push(ValFixup::Extra { pos, old_val });
         out.extra.push(0);
     } else {
         out.extra.push(mapped);
@@ -2063,7 +2059,7 @@ mod tests {
 
         // Deterministic canonical wire encoding round-trips identically.
         let bytes_a = cert.encode_fixed();
-        let mut bytes_b = crate::scratch_vec(0);
+        let mut bytes_b = alloc::vec::Vec::with_capacity(0);
         let encoded = { cert.encode_into(&mut bytes_b) };
         must_ok_msg(encoded, "append certificate");
         assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());

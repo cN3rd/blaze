@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use super::{
     AlgebraicLawTable, SimplifyError,
     dce::{self, Item, NONE},
-    op_latency_cycles, scratch_filled, scratch_vec, to_idx, to_u32,
+    op_latency_cycles, to_idx, to_u32,
 };
 use crate::{AlgebraicLaws, Block, Flags, Func, Op, Ty, View, cfg::CfgAnalysis, verify};
 
@@ -207,10 +207,10 @@ fn plan(
     leaves: &mut Vec<u32>,
     leaf_starts: &mut [usize],
 ) -> Option<()> {
-    let mut stack = scratch_vec(0);
-    let mut inner = scratch_vec(0);
-    let mut carried: crate::GuardedVec<(u32, u32)> = scratch_vec(0);
-    let mut dep_mask: crate::GuardedVec<u64> = scratch_vec(0);
+    let mut stack = alloc::vec::Vec::with_capacity(0);
+    let mut inner = alloc::vec::Vec::with_capacity(0);
+    let mut carried: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
+    let mut dep_mask: alloc::vec::Vec<u64> = alloc::vec::Vec::with_capacity(0);
     // Visit dominators before their consumers. Unreachable blocks stay Keep.
     for &b in rpo {
         // Emission visits blocks in layout order, so each needs its own leaf offset.
@@ -538,7 +538,7 @@ pub(super) fn try_reassociate_with_laws(
         return Ok(None);
     }
     let init = Node { depth: 0, role: Role::Keep(0) };
-    let mut nodes = scratch_filled(view.len(), init);
+    let mut nodes = alloc::vec![init; view.len()];
     for i in 0..view.len() {
         dce::for_each_use(&view, i, |v| {
             let Some(n) = nodes.get_mut(to_idx(v)) else { return };
@@ -547,8 +547,8 @@ pub(super) fn try_reassociate_with_laws(
             }
         });
     }
-    let mut leaves = scratch_vec(0);
-    let mut leaf_starts = scratch_filled(view.blocks(), 0usize);
+    let mut leaves = alloc::vec::Vec::with_capacity(0);
+    let mut leaf_starts = alloc::vec![0usize; view.blocks()];
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid reassociation tree" };
     {
         let cfg = CfgAnalysis::build(&view);
@@ -561,7 +561,7 @@ pub(super) fn try_reassociate_with_laws(
 
     // Pre-number all surviving definitions, including forward references in
     // non-RPO layouts. An alias emits no instruction, even at a block start.
-    let mut map = scratch_filled(view.len(), NONE);
+    let mut map = alloc::vec![NONE; view.len()];
     let mut next = 0;
     let mut changed = 0;
     let mut aliases = 0usize;

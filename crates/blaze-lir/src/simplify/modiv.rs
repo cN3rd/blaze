@@ -10,11 +10,11 @@ use hashbrown::HashMap as Map;
 use super::{
     SimplifyError,
     dce::{self, Edge, EdgeEdit, EmitVal, Item, NONE, ValFixup, constant_of},
-    scratch_filled, scratch_vec, to_idx, to_u32,
+    to_idx, to_u32,
     value_info::ValueInfo,
 };
 use crate::{
-    Block, Flags, Func, GuardedVec, IntCond, Op, Ty, View,
+    Block, Flags, Func, IntCond, Op, Ty, View,
     cfg::{CfgAnalysis, build_csr},
     verify_in,
 };
@@ -133,10 +133,10 @@ impl Insertion {
         ty: Ty,
         map: &[u32],
         out: &mut Func,
-        fixups: &mut crate::GuardedVec<ValFixup>,
+        fixups: &mut alloc::vec::Vec<ValFixup>,
     ) -> u32 {
         let len = EmitVal::resolve(map, self.len);
-        let select = |out: &mut Func, fixups: &mut crate::GuardedVec<ValFixup>, cond, yes, no| {
+        let select = |out: &mut Func, fixups: &mut alloc::vec::Vec<ValFixup>, cond, yes, no| {
             let start = to_u32(out.extra.len());
             out.extra.push(cond);
             out.extra.push(yes);
@@ -189,9 +189,9 @@ struct Argument {
 /// Virtual value numbers after the input columns let the ordinary DCE
 /// remapper fix up forward references in both original and inserted code.
 struct Plan {
-    insertions: GuardedVec<Insertion>,
-    args: GuardedVec<Argument>,
-    replacements: GuardedVec<u32>,
+    insertions: alloc::vec::Vec<Insertion>,
+    args: alloc::vec::Vec<Argument>,
+    replacements: alloc::vec::Vec<u32>,
 }
 
 impl Plan {
@@ -218,11 +218,11 @@ impl Plan {
                     what: "too many carried remainder values",
                 },
             )?;
-        let mut map = scratch_filled(slots, NONE);
-        let mut fixups = crate::scratch_vec(0);
+        let mut map = alloc::vec![NONE; slots];
+        let mut fixups = alloc::vec::Vec::with_capacity(0);
         let mut pending = self.insertions.iter().peekable();
         let mut args = self.args.iter().peekable();
-        let mut arms = scratch_vec(0);
+        let mut arms = alloc::vec::Vec::with_capacity(0);
         for b in 0..view.blocks() {
             out.block_starts.push(to_u32(out.ops.len()));
             for i in view.block(Block(to_u32(b))) {
@@ -362,7 +362,7 @@ pub fn reduce_mod_ivs(view: View<'_>) -> Result<ModIvOutput, SimplifyError> {
     if !view.ops.contains(&Op::Urem.to_byte()) || view.has_suspend() {
         return Ok(unchanged());
     }
-    let mut candidates = scratch_vec(0);
+    let mut candidates = alloc::vec::Vec::with_capacity(0);
     let entry = view.params(Block(0));
     for i in 0..view.len() {
         if view.op(i) != Op::Urem {
@@ -404,16 +404,16 @@ pub fn reduce_mod_ivs(view: View<'_>) -> Result<ModIvOutput, SimplifyError> {
     }
     // Retain each arm, including parallel edges, once. Rescanning a switch
     // for every target or a full parameter prefix for every IV is quadratic.
-    let mut param_ends = scratch_vec(0);
+    let mut param_ends = alloc::vec::Vec::with_capacity(0);
     for b in 0..view.blocks() {
         param_ends.push(view.params(Block(to_u32(b))).end);
     }
-    let mut offsets = scratch_filled(view.blocks() + 1, 0u32);
-    let mut incoming = scratch_vec(0);
+    let mut offsets = alloc::vec![0u32; view.blocks() + 1];
+    let mut incoming = alloc::vec::Vec::with_capacity(0);
     let empty = Edge { block: NONE, args: None, ordinal: NONE };
     if !build_csr::<(u32, Edge), _>(
         &mut offsets,
-        &mut *incoming,
+        &mut incoming,
         |v, n| v.resize(n, (NONE, empty)),
         |emit| {
             for b in 0..view.blocks() {
@@ -432,9 +432,9 @@ pub fn reduce_mod_ivs(view: View<'_>) -> Result<ModIvOutput, SimplifyError> {
         });
     }
     let mut plan = Plan {
-        insertions: scratch_vec(0),
-        args: scratch_vec(0),
-        replacements: scratch_filled(view.len(), NONE),
+        insertions: alloc::vec::Vec::with_capacity(0),
+        args: alloc::vec::Vec::with_capacity(0),
+        replacements: alloc::vec![NONE; view.len()],
     };
     let mut stats = ModIvStats::default();
     candidates.sort_unstable();

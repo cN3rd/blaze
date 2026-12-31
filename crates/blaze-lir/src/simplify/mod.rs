@@ -16,7 +16,6 @@ use core::fmt;
 use crate::body::{Bodies, BodyId};
 use crate::func::{ParamKind, RefId, RefKind, RefRec, SigId};
 use crate::{AlgebraicLaws, BuildError, Flags, Op, Ty, VerifyError, View};
-use crate::{guard_filled as scratch_filled, scratch_vec};
 use blaze_ids::ContentId;
 
 #[cfg(test)]
@@ -182,12 +181,6 @@ impl<'a> AlgebraicLawTable<'a> {
 impl Default for AlgebraicLawTable<'_> {
     fn default() -> Self {
         Self::EMPTY
-    }
-}
-
-impl<T> AsMut<[T]> for crate::GuardedVec<T> {
-    fn as_mut(&mut self) -> &mut [T] {
-        self.as_mut_slice()
     }
 }
 

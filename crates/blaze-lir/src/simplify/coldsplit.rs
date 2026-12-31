@@ -106,7 +106,7 @@ pub fn partition_cold_blocks(
     let all_preds = AllPreds::from_cfg(&cfg);
 
     // Step 1: Seed cold blocks (entry block `0` is never cold).
-    let mut cold = super::scratch_filled(blocks, false);
+    let mut cold = alloc::vec![false; blocks];
     for b in 1..blocks {
         let blk = Block(u32_of(b));
         let kind = view.block_kind(blk);
@@ -325,9 +325,9 @@ pub fn partition_cold_blocks(
     // Step 2: Retire each cold block once. A nonempty row becomes entirely cold
     // exactly when its last neighbor retires. Forward propagation, like cfg.preds,
     // counts only reachable predecessors. Backward propagation counts every successor.
-    let mut remaining_preds = super::scratch_filled(blocks, 0usize);
-    let mut remaining_succs = super::scratch_filled(blocks, 0usize);
-    let mut pending = super::scratch_vec(blocks);
+    let mut remaining_preds = alloc::vec![0usize; blocks];
+    let mut remaining_succs = alloc::vec![0usize; blocks];
+    let mut pending = alloc::vec::Vec::with_capacity(blocks);
     for b in 1..blocks {
         set_at(&mut remaining_preds, b, cfg.preds(u32_of(b)).len());
         set_at(&mut remaining_succs, b, cfg.succs(u32_of(b)).len());
@@ -363,7 +363,7 @@ pub fn partition_cold_blocks(
     // If that order is not dominator-respecting (every reachable non-entry block must have at
     // least one reachable predecessor placed strictly earlier), fall back to hot-first DFS RPO
     // so downstream linear-interval register allocation and back-edge analyses remain sound.
-    let mut order = super::scratch_vec(blocks);
+    let mut order = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         if !at(&cold, b, false) {
             order.push(b);
@@ -379,8 +379,8 @@ pub fn partition_cold_blocks(
     if !is_order_dominator_valid(&cfg, &order) {
         order = compute_hot_first_rpo(&cfg, &cold);
     }
-    let mut new_block = super::scratch_filled(blocks, NONE);
-    let mut new_inst = super::scratch_filled(len, NONE);
+    let mut new_block = alloc::vec![NONE; blocks];
+    let mut new_inst = alloc::vec![NONE; len];
     let mut next_inst = 0u32;
     let mut blocks_sunk = 0u32;
     let mut any_change = false;
@@ -459,7 +459,7 @@ fn is_order_dominator_valid(cfg: &CfgAnalysis, order: &[usize]) -> bool {
     if order.first().copied() != Some(0) || order.len() != blocks {
         return false;
     }
-    let mut seen = super::scratch_filled(blocks, false);
+    let mut seen = alloc::vec![false; blocks];
     for (p, &b) in order.iter().enumerate() {
         if at(&seen, b, true) || cfg.is_reachable(u32_of(b)) != (p < cfg.rpo.len()) {
             return false;
@@ -480,12 +480,12 @@ fn is_order_dominator_valid(cfg: &CfgAnalysis, order: &[usize]) -> bool {
 /// Cold successors are explored first in post-order so they land last in RPO while strictly
 /// preserving dominator-before-dominated ordering for all reachable blocks (and any unreachable
 /// components appended at the tail).
-fn compute_hot_first_rpo(cfg: &CfgAnalysis, is_cold: &[bool]) -> crate::GuardedVec<usize> {
+fn compute_hot_first_rpo(cfg: &CfgAnalysis, is_cold: &[bool]) -> alloc::vec::Vec<usize> {
     let blocks = cfg.blocks;
-    let mut visited = super::scratch_filled(blocks, false);
+    let mut visited = alloc::vec![false; blocks];
     let mut post = { alloc::vec::Vec::with_capacity(blocks) };
     let mut stack = { alloc::vec::Vec::with_capacity(blocks) };
-    let mut rpo = super::scratch_vec(blocks);
+    let mut rpo = alloc::vec::Vec::with_capacity(blocks);
 
     for root in 0..blocks {
         if at(&visited, root, true) {
@@ -542,7 +542,7 @@ pub fn reorder_blocks_rpo(view: View<'_>) -> Result<Option<RpoOrderOutput>, Simp
     }
 
     let cfg = CfgAnalysis::build(&view);
-    let mut is_cold = super::scratch_filled(blocks, false);
+    let mut is_cold = alloc::vec![false; blocks];
     let mut identity = { alloc::vec::Vec::with_capacity(blocks) };
     for b in 0..blocks {
         {
@@ -559,8 +559,8 @@ pub fn reorder_blocks_rpo(view: View<'_>) -> Result<Option<RpoOrderOutput>, Simp
     }
 
     let order = compute_hot_first_rpo(&cfg, &is_cold);
-    let mut new_block = super::scratch_filled(blocks, NONE);
-    let mut new_inst = super::scratch_filled(len, NONE);
+    let mut new_block = alloc::vec![NONE; blocks];
+    let mut new_inst = alloc::vec![NONE; len];
     let mut next_inst = 0u32;
     for (new_b, &old_b) in order.iter().enumerate() {
         set_at(&mut new_block, old_b, u32_of(new_b));
@@ -596,13 +596,13 @@ pub fn reorder_blocks_rpo(view: View<'_>) -> Result<Option<RpoOrderOutput>, Simp
     crate::verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     let old_inst_of_new = {
         func.allocator();
-        let mut old_inst_of_new = crate::scratch_vec(len);
+        let mut old_inst_of_new = alloc::vec::Vec::with_capacity(len);
         for &old_b in order.iter() {
             for inst in view.block(Block(u32_of(old_b))) {
                 old_inst_of_new.push(inst);
             }
         }
-        old_inst_of_new.into_inner()
+        old_inst_of_new
     };
     Ok(Some(RpoOrderOutput { func, old_inst_of_new }))
 }

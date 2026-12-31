@@ -23,12 +23,10 @@
 //! instruction with a known integer, not a parameter, is that `iconst` (or `iconst_wide`) in
 //! place. Nothing is removed: what this leaves unused, [`super::dead`] removes.
 
-use crate::GuardedVec;
-
 use super::{
     SimplifyError,
     dce::{Edit, Incoming, NONE, incoming, reachable, rebuild},
-    scratch_filled, scratch_vec, set_at, to_idx, to_u32,
+    set_at, to_idx, to_u32,
     value_info::{ValFact, ValueInfo, eval_icmp_facts, scalar_int_width, width_mask},
 };
 use crate::{
@@ -100,20 +98,20 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
     let Ok(_) = u32::try_from(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Alias>(len) else { return Err(invalid()) };
     let Ok(_) = core::alloc::Layout::array::<Option<u128>>(len) else { return Err(invalid()) };
-    let mut jump = scratch_filled(len, NONE);
+    let mut jump = alloc::vec![NONE; len];
     let reached = reachable(&view, &jump);
     let into = incoming(&view, &reached, &jump)?;
 
     // Single pass over reached blocks: build CSR def-use edges for values that can ever gain a
     // fact, initialize each eligible block parameter's meet, and seed the worklist.
-    let mut param_index = scratch_filled(len, NONE);
-    let mut meets = scratch_vec(0);
+    let mut param_index = alloc::vec![NONE; len];
+    let mut meets = alloc::vec::Vec::with_capacity(0);
     let offsets = len.checked_add(1).ok_or_else(invalid)?;
-    let mut use_counts = scratch_filled(offsets, 0u32);
-    let mut raw_edges = scratch_vec(0);
-    let mut call_indirects = scratch_vec(0);
+    let mut use_counts = alloc::vec![0u32; offsets];
+    let mut raw_edges = alloc::vec::Vec::with_capacity(0);
+    let mut call_indirects = alloc::vec::Vec::with_capacity(0);
     let mut queue = Queue::new(len);
-    let mut in_work = scratch_filled(len, false);
+    let mut in_work = alloc::vec![false; len];
 
     for b in (0..view.blocks()).filter(|&b| at(&reached, b, false)) {
         let block = Block(to_u32(b));
@@ -181,9 +179,9 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
         *count = total;
     }
     let use_start = use_counts;
-    let mut fill = scratch_filled(len, 0u32);
+    let mut fill = alloc::vec![0u32; len];
     let Ok(_) = core::alloc::Layout::array::<u32>(to_idx(total)) else { return Err(invalid()) };
-    let mut use_list = scratch_filled(to_idx(total), 0u32);
+    let mut use_list = alloc::vec![0u32; to_idx(total)];
     for &(def, user) in raw_edges.iter() {
         let d = to_idx(def);
         let cursor = fill.get_mut(d).ok_or_else(invalid)?;
@@ -193,7 +191,7 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
         *cursor += 1;
     }
 
-    let mut aliases = scratch_vec(len);
+    let mut aliases = alloc::vec::Vec::with_capacity(len);
     for value in 0..len {
         let id = to_u32(value);
         let uses = *fill.get(value).ok_or_else(invalid)?;
@@ -206,7 +204,7 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
         rebound: if view.has_suspend() { view.params(Block(0)) } else { 0..0 },
         plant: cfg!(test) && plant == Plant::FoldSubAsAdd,
         aliases,
-        known: scratch_filled(len, Known::No),
+        known: alloc::vec![Known::No; len],
     };
     let mut users = Users {
         param_index,
@@ -248,7 +246,7 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
     }
     collapse_const_terminators(&view, &reached, &facts, &mut jump, &mut any_jump);
 
-    let mut devirt = scratch_filled(len, NONE);
+    let mut devirt = alloc::vec![NONE; len];
     let mut any_devirt = false;
     for &ci in call_indirects.iter() {
         let inst = to_idx(ci);
@@ -263,8 +261,8 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
         return Ok(view.to_func_in());
     }
 
-    let mut stands = scratch_vec(len);
-    let mut constant = scratch_filled(len, None);
+    let mut stands = alloc::vec::Vec::with_capacity(len);
+    let mut constant = alloc::vec![None; len];
     for value in 0..len {
         {
             stands.push(facts.resolve(to_u32(value)))
@@ -276,15 +274,15 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
         }
     }
     let edit = Edit {
-        block_kept: scratch_filled(view.blocks(), true),
-        inst_kept: scratch_filled(len, true),
+        block_kept: alloc::vec![true; view.blocks()],
+        inst_kept: alloc::vec![true; len],
         stands,
         constant,
         jump,
         devirt,
-        merge_next: scratch_filled(view.blocks(), NONE),
-        fma_fuse: scratch_filled(len, None),
-        flags_and: scratch_filled(len, u8::MAX),
+        merge_next: alloc::vec![NONE; view.blocks()],
+        fma_fuse: alloc::vec![None; len],
+        flags_and: alloc::vec![u8::MAX; len],
     };
     rebuild(view, &edit)
 }
@@ -292,7 +290,7 @@ fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func,
 /// Fixed-capacity FIFO ring buffer bounded by the value count (`in_work` guarantees at most
 /// `len` entries are queued at once).
 struct Queue {
-    buf: GuardedVec<u32>,
+    buf: alloc::vec::Vec<u32>,
     head: usize,
     tail: usize,
     count: usize,
@@ -300,7 +298,7 @@ struct Queue {
 
 impl Queue {
     fn new(len: usize) -> Self {
-        Self { buf: scratch_filled(len.max(1), 0u32), head: 0, tail: 0, count: 0 }
+        Self { buf: alloc::vec![0u32; len.max(1)], head: 0, tail: 0, count: 0 }
     }
 
     #[inline]
@@ -617,8 +615,8 @@ struct Facts<'v> {
     rebound: core::ops::Range<usize>,
     /// `Plant::FoldSubAsAdd`, in a test.
     plant: bool,
-    aliases: GuardedVec<Alias>,
-    known: GuardedVec<Known>,
+    aliases: alloc::vec::Vec<Alias>,
+    known: alloc::vec::Vec<Known>,
 }
 
 impl Facts<'_> {
@@ -946,12 +944,12 @@ struct ParamMeet {
 }
 
 struct Users {
-    param_index: GuardedVec<u32>,
-    meets: GuardedVec<ParamMeet>,
-    use_start: GuardedVec<u32>,
-    use_list: GuardedVec<u32>,
+    param_index: alloc::vec::Vec<u32>,
+    meets: alloc::vec::Vec<ParamMeet>,
+    use_start: alloc::vec::Vec<u32>,
+    use_list: alloc::vec::Vec<u32>,
     queue: Queue,
-    in_work: GuardedVec<bool>,
+    in_work: alloc::vec::Vec<bool>,
     #[cfg(test)]
     wake_work: u64,
 }

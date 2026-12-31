@@ -18,7 +18,7 @@
 use alloc::vec::Vec;
 
 use crate::func::views_equal;
-use crate::{GuardedVec, guard_filled, guard_vec, scratch_vec};
+
 use alloc::vec::Vec as OwnVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -226,18 +226,18 @@ pub(crate) fn checked_sccs(
         return None;
     }
     core::alloc::Layout::array::<TarjanFrame>(node_count).ok()?;
-    let mut index = scratch_vec(node_count);
+    let mut index = alloc::vec::Vec::with_capacity(node_count);
     index.resize(node_count, crate::func::NONE);
-    let mut lowlink = scratch_vec(node_count);
+    let mut lowlink = alloc::vec::Vec::with_capacity(node_count);
     lowlink.resize(node_count, 0u32);
-    let mut on_stack = scratch_vec(node_count);
+    let mut on_stack = alloc::vec::Vec::with_capacity(node_count);
     on_stack.resize(node_count, false);
 
-    let mut tarjan_stack: GuardedVec<u32> = scratch_vec(node_count);
-    let mut dfs: GuardedVec<TarjanFrame> = scratch_vec(node_count);
+    let mut tarjan_stack: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(node_count);
+    let mut dfs: alloc::vec::Vec<TarjanFrame> = alloc::vec::Vec::with_capacity(node_count);
 
-    let mut out_nodes = scratch_vec(node_count);
-    let mut out_offsets = scratch_vec(adj_offsets.len());
+    let mut out_nodes = alloc::vec::Vec::with_capacity(node_count);
+    let mut out_offsets = alloc::vec::Vec::with_capacity(adj_offsets.len());
     out_offsets.push(0);
 
     let mut next_index = 0u32;
@@ -301,7 +301,7 @@ pub(crate) fn checked_sccs(
         }
     }
 
-    let order = SccOrder { nodes: out_nodes.into_inner(), offsets: out_offsets.into_inner() };
+    let order = SccOrder { nodes: out_nodes, offsets: out_offsets };
     Some(order)
 }
 
@@ -506,17 +506,18 @@ fn build_module_call_graph(
     module: &[ModuleBody],
     id_to_index: &Map<BodyId, usize, FixedState>,
     external: &dyn Bodies,
-) -> Result<(GuardedVec<u32>, GuardedVec<u32>), SimplifyError> {
+) -> Result<(alloc::vec::Vec<u32>, alloc::vec::Vec<u32>), SimplifyError> {
     let n = module.len();
     let oversized = SimplifyError::Refused { inst: 0, what: "too many LTO nodes" };
     if u32::try_from(n).is_err() {
         return Err(oversized);
     }
-    let mut adj_offsets: GuardedVec<u32> = scratch_vec(n.checked_add(1).ok_or(oversized)?);
-    let mut adj: GuardedVec<u32> = scratch_vec(n.saturating_mul(2));
+    let mut adj_offsets: alloc::vec::Vec<u32> =
+        alloc::vec::Vec::with_capacity(n.checked_add(1).ok_or(oversized)?);
+    let mut adj: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(n.saturating_mul(2));
     let mut ext_cache: Map<BodyId, (usize, usize), FixedState> =
         Map::with_hasher(FixedState::default());
-    let mut ext_pool: GuardedVec<u32> = guard_vec(alloc::vec::Vec::new());
+    let mut ext_pool: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
     adj_offsets.push(0);
 
     for mb in module.iter() {
@@ -551,8 +552,8 @@ fn build_module_call_graph(
             // Transitive external closure: walk external bodies reachable from `callee_id` until
             // hitting module bodies, caching the discovered module target indices for `callee_id`.
             let mut seen_ext: Map<BodyId, (), FixedState> = Map::with_hasher(FixedState::default());
-            let mut ext_stack: GuardedVec<(BodyId, View<'_>)> = guard_vec(alloc::vec::Vec::new());
-            let mut found: GuardedVec<u32> = guard_vec(alloc::vec::Vec::new());
+            let mut ext_stack: alloc::vec::Vec<(BodyId, View<'_>)> = alloc::vec::Vec::new();
+            let mut found: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
             let _previous = seen_ext.insert(callee_id, ());
             ext_stack.push((callee_id, callee_view));
             while let Some((cur_id, cur_view)) = ext_stack.pop() {
@@ -902,8 +903,8 @@ pub fn promote_body_heap_to_stack_with_escape(
     let view = forwarded.as_ref().map_or(view, |f| f.view());
     let len = view.len();
     let n_refs = view.refs.len();
-    let mut roles: GuardedVec<AllocRole> = guard_filled(n_refs, AllocRole::EscapingCall);
-    let mut masks: GuardedVec<Option<u64>> = guard_filled(n_refs, None);
+    let mut roles: alloc::vec::Vec<AllocRole> = alloc::vec![AllocRole::EscapingCall; n_refs];
+    let mut masks: alloc::vec::Vec<Option<u64>> = alloc::vec![None; n_refs];
     for r in 0..n_refs {
         let rid = RefId(u32_of(r));
         if let Some(role) = classify_alloc(rid) {
@@ -1001,7 +1002,7 @@ pub fn lto_optimize_module_with_budget(
     // Condense call graph into reverse-topological SCCs (callees before callers).
     let sccs = checked_sccs(n, &adj_offsets, &adj)
         .ok_or(SimplifyError::Refused { inst: 0, what: "invalid LTO call graph" })?;
-    let mut node_scc: GuardedVec<u32> = guard_filled(n, 0u32);
+    let mut node_scc: alloc::vec::Vec<u32> = alloc::vec![0u32; n];
     for scc_idx in 0..sccs.len() {
         let scc_u32 = u32_of(scc_idx);
         for &node in sccs.component(scc_idx) {
@@ -1015,9 +1016,9 @@ pub fn lto_optimize_module_with_budget(
     // comparison, run pre-inline `simplify_body` on every module body, and refresh summaries.
     // Running Phase 1 across all bodies up front matches `lto_optimize_module_par` identically.
     let mut simplify_stats = LtoSimplifyStats::default();
-    let mut prev_summaries: GuardedVec<FnSummary> = scratch_vec(n);
-    let mut phase1_summaries: GuardedVec<FnSummary> = scratch_vec(n);
-    let mut unchanged: GuardedVec<bool> = scratch_vec(n);
+    let mut prev_summaries: alloc::vec::Vec<FnSummary> = alloc::vec::Vec::with_capacity(n);
+    let mut phase1_summaries: alloc::vec::Vec<FnSummary> = alloc::vec::Vec::with_capacity(n);
+    let mut unchanged: alloc::vec::Vec<bool> = alloc::vec::Vec::with_capacity(n);
     let mut summaries: Map<BodyId, FnSummary, FixedState> =
         Map::with_capacity_and_hasher(n, FixedState::default());
     for mb in module.iter_mut() {
@@ -1033,8 +1034,8 @@ pub fn lto_optimize_module_with_budget(
         mb.func = simplified;
     }
 
-    let mut reads: GuardedVec<Vec<BodyId>> = scratch_vec(n);
-    let mut imports: GuardedVec<Vec<ImportedRef>> = scratch_vec(n);
+    let mut reads: alloc::vec::Vec<Vec<BodyId>> = alloc::vec::Vec::with_capacity(n);
+    let mut imports: alloc::vec::Vec<Vec<ImportedRef>> = alloc::vec::Vec::with_capacity(n);
     for _ in 0..n {
         reads.push(Vec::new());
         imports.push(Vec::new());
@@ -1212,7 +1213,8 @@ pub fn lto_optimize_module_with_budget(
             read: Option<Vec<BodyId>>,
             imported_refs: Option<Vec<ImportedRef>>,
         }
-        let mut deferred: GuardedVec<DeferredSccNode> = scratch_vec(comp.len());
+        let mut deferred: alloc::vec::Vec<DeferredSccNode> =
+            alloc::vec::Vec::with_capacity(comp.len());
         for &node in comp {
             let idx = to_idx(node);
             let Some(mb) = module.get(idx) else {
@@ -1606,7 +1608,7 @@ where
     {
         return Err(SimplifyError::Refused { inst: 0, what: "LTO DAG table length mismatch" });
     }
-    let mut remaining: GuardedVec<u32> = scratch_vec(node_count);
+    let mut remaining: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(node_count);
     // Reject inconsistent indegrees before a ready task can observe an
     // unpublished dependency. Reuse the counts for the Kahn walk.
     remaining.resize(node_count, 0u32);
@@ -1635,7 +1637,7 @@ where
             ready.push(prio, u32_of(u));
         }
     }
-    let mut slots: GuardedVec<Option<T>> = scratch_vec(node_count);
+    let mut slots: alloc::vec::Vec<Option<T>> = alloc::vec::Vec::with_capacity(node_count);
     for _ in 0..node_count {
         slots.push(None);
     }
@@ -1993,9 +1995,9 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     )?;
 
     let mut simplify_stats = LtoSimplifyStats::default();
-    let mut prev_summaries: GuardedVec<FnSummary> = scratch_vec(n);
-    let mut phase1_summaries: GuardedVec<FnSummary> = scratch_vec(n);
-    let mut unchanged: GuardedVec<bool> = scratch_vec(n);
+    let mut prev_summaries: alloc::vec::Vec<FnSummary> = alloc::vec::Vec::with_capacity(n);
+    let mut phase1_summaries: alloc::vec::Vec<FnSummary> = alloc::vec::Vec::with_capacity(n);
+    let mut unchanged: alloc::vec::Vec<bool> = alloc::vec::Vec::with_capacity(n);
     for (idx, res) in pre_results.into_iter().enumerate() {
         let (prev, post, simplified, skipped) = res?;
         unchanged.push(simplified.is_none());
@@ -2011,9 +2013,9 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     // Map each node to its Tarjan SCC and assign `O(V + E)` 2-tier Kahn DAG task IDs:
     // - `0..n`: function nodes (one task per body, so multi-node SCCs fan out across all cores).
     // - `n..total_tasks`: zero-work `(enter, exit)` gate tasks for multi-node SCCs (`|comp| > 1`).
-    let mut node_scc: GuardedVec<u32> = guard_filled(n, 0u32);
-    let mut scc_enter: GuardedVec<u32> = scratch_vec(scc_count);
-    let mut scc_exit: GuardedVec<u32> = scratch_vec(scc_count);
+    let mut node_scc: alloc::vec::Vec<u32> = alloc::vec![0u32; n];
+    let mut scc_enter: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(scc_count);
+    let mut scc_exit: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(scc_count);
     let mut next_gate = n;
     for scc_idx in 0..scc_count {
         let scc_u32 = u32_of(scc_idx);
@@ -2040,11 +2042,11 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     let total_tasks = next_gate;
 
     // Collect deduplicated `(dep_task -> dependent_task)` DAG edges in `O(V + E)`.
-    let mut dag_edges: GuardedVec<(u32, u32)> =
-        scratch_vec(adj.len().saturating_add(n.saturating_mul(2)));
-    let mut deps_count: GuardedVec<u32> = guard_filled(total_tasks, 0u32);
-    let mut out_deg: GuardedVec<u32> = guard_filled(total_tasks, 0u32);
-    let mut seen_callee_scc: GuardedVec<u32> = guard_filled(scc_count, u32::MAX);
+    let mut dag_edges: alloc::vec::Vec<(u32, u32)> =
+        alloc::vec::Vec::with_capacity(adj.len().saturating_add(n.saturating_mul(2)));
+    let mut deps_count: alloc::vec::Vec<u32> = alloc::vec![0u32; total_tasks];
+    let mut out_deg: alloc::vec::Vec<u32> = alloc::vec![0u32; total_tasks];
+    let mut seen_callee_scc: alloc::vec::Vec<u32> = alloc::vec![u32::MAX; scc_count];
     for scc_idx in 0..scc_count {
         let scc_u32 = u32_of(scc_idx);
         let comp = sccs.component(scc_idx);
@@ -2097,18 +2099,19 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     if u32::try_from(dag_edges.len()).is_err() || total_tasks == usize::MAX {
         return Err(SimplifyError::Refused { inst: 0, what: "LTO DAG exceeds CSR limits" });
     }
-    let mut dependents_offsets: GuardedVec<u32> = scratch_vec(total_tasks + 1);
+    let mut dependents_offsets: alloc::vec::Vec<u32> =
+        alloc::vec::Vec::with_capacity(total_tasks + 1);
     let mut sum_off = 0usize;
     for &deg in out_deg.iter() {
         dependents_offsets.push(u32_of(sum_off));
         sum_off = sum_off.saturating_add(to_idx(deg));
     }
     dependents_offsets.push(u32_of(sum_off));
-    let mut cursor: GuardedVec<usize> = scratch_vec(total_tasks);
+    let mut cursor: alloc::vec::Vec<usize> = alloc::vec::Vec::with_capacity(total_tasks);
     for t in 0..total_tasks {
         cursor.push(dependents_offsets.get(t).copied().map_or(0, to_idx));
     }
-    let mut dependents: GuardedVec<u32> = guard_filled(sum_off, 0u32);
+    let mut dependents: alloc::vec::Vec<u32> = alloc::vec![0u32; sum_off];
     for &(dep, dependent) in dag_edges.iter() {
         let di = to_idx(dep);
         if let Some(pos_slot) = cursor.get_mut(di) {
@@ -2119,13 +2122,13 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
             }
         }
     }
-    dag_edges.free();
-    out_deg.free();
-    cursor.free();
+    drop(dag_edges);
+    drop(out_deg);
+    drop(cursor);
 
     // Compute critical-path LPT priority (`own_insts + max(dependent priority)`) in reverse
     // topological order so critical chains and giant functions dispatch first with zero barriers.
-    let mut priorities: GuardedVec<u64> = guard_filled(total_tasks, 0u64);
+    let mut priorities: alloc::vec::Vec<u64> = alloc::vec![0u64; total_tasks];
     let compute_prio = |task: usize, own: u64, priorities: &mut [u64]| {
         let start = dependents_offsets.get(task).copied().map_or(0, to_idx);
         let end = dependents_offsets.get(task + 1).copied().map_or(start, to_idx);
@@ -2400,8 +2403,8 @@ pub fn advise_jit_tier_up(
     pgo: &PgoSiteTable,
     min_weight: u64,
 ) -> Result<alloc::vec::Vec<TierUpCandidate>, alloc::collections::TryReserveError> {
-    let mut out = guard_vec(alloc::vec::Vec::new());
-    out.try_reserve_exact(bodies.len())?;
+    let mut out = alloc::vec::Vec::new();
+    out.reserve_exact(bodies.len());
     for b in bodies {
         if b.summary.is_cold || b.summary.has_forbidden_ops {
             continue;
@@ -2428,7 +2431,7 @@ pub fn advise_jit_tier_up(
             .then_with(|| a.insts.cmp(&b.insts))
             .then_with(|| a.body.cmp(&b.body))
     });
-    Ok(out.into_inner())
+    Ok(out)
 }
 
 /// Supplies PGO-observed indirect-call targets (`dyn Trait` / `using` / fn pointers) for each
@@ -2723,9 +2726,9 @@ pub fn specialize_body_const_param(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map: GuardedVec<u32> = guard_filled(len, crate::func::NONE);
+    let mut val_map: alloc::vec::Vec<u32> = alloc::vec![crate::func::NONE; len];
     // Block order need not be dominance order. Resolve forward uses after the copy.
-    let mut fixups = crate::scratch_vec(0);
+    let mut fixups = alloc::vec::Vec::with_capacity(0);
     for b in 0..callee.blocks() {
         func.block_starts.push(u32_of(func.ops.len()));
         func.block_kinds.push(at(callee.block_kinds, b, 0));
@@ -2848,7 +2851,7 @@ fn any_slot_escapes(view: &View<'_>) -> Result<bool, SimplifyError> {
         return Ok(false);
     }
     let len = view.len();
-    let mut taint: GuardedVec<bool> = guard_filled(len, false);
+    let mut taint: alloc::vec::Vec<bool> = alloc::vec![false; len];
     let mut has_slot_addr = false;
     for inst in 0..len {
         if view.op(inst) == Op::SlotAddr {
@@ -3084,7 +3087,7 @@ fn emit_remapped_inst(
     inst: usize,
     blk_shift: u32,
     val_map: &[u32],
-    fixups: &mut GuardedVec<TceValFixup>,
+    fixups: &mut alloc::vec::Vec<TceValFixup>,
     func: &mut Func,
 ) -> Result<u32, SimplifyError> {
     use crate::{
@@ -3236,7 +3239,7 @@ fn emit_tail_jump(
     call_inst: usize,
     loop_header_blk: u32,
     val_map: &[u32],
-    fixups: &mut GuardedVec<TceValFixup>,
+    fixups: &mut alloc::vec::Vec<TceValFixup>,
     func: &mut Func,
 ) {
     use crate::{Flags, Ty};
@@ -3293,7 +3296,7 @@ fn eliminate_self_tail_calls_if_any(
     }
 
     // Refuse coroutines and frame-introspection ops; also collect slots closed by `SlotDead`.
-    let mut has_slot_dead: GuardedVec<bool> = guard_filled(view.slots.len(), false);
+    let mut has_slot_dead: alloc::vec::Vec<bool> = alloc::vec![false; view.slots.len()];
     for inst in 0..len {
         let op = view.op(inst);
         if op.memory_role() == crate::op::MemoryRole::FrameAlloc
@@ -3315,7 +3318,7 @@ fn eliminate_self_tail_calls_if_any(
 
     let entry_range = view.block(Block(0));
     let entry_params = view.params(Block(0));
-    let mut tail_call_at: GuardedVec<u32> = guard_filled(old_blocks, crate::func::NONE);
+    let mut tail_call_at: alloc::vec::Vec<u32> = alloc::vec![crate::func::NONE; old_blocks];
     let mut sites = 0u32;
 
     for b in 0..old_blocks {
@@ -3369,8 +3372,8 @@ fn eliminate_self_tail_calls_if_any(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map: GuardedVec<u32> = guard_filled(len, crate::func::NONE);
-    let mut fixups: GuardedVec<TceValFixup> = guard_vec(alloc::vec::Vec::new());
+    let mut val_map: alloc::vec::Vec<u32> = alloc::vec![crate::func::NONE; len];
+    let mut fixups: alloc::vec::Vec<TceValFixup> = alloc::vec::Vec::new();
 
     // New Block(0): tiny entry pre-header forwarding entry params to `loop_header` (Block(1)).
     let param_count = entry_params.len();
@@ -3576,7 +3579,7 @@ impl Bodies for OptimizedBodies<'_> {
 /// devirtualization before delegating to `external`.
 struct ChaBodiesOverlay<'a> {
     id_to_index: &'a Map<BodyId, usize, FixedState>,
-    cha_imports: &'a [GuardedVec<ImportedRef>],
+    cha_imports: &'a [alloc::vec::Vec<ImportedRef>],
     external: &'a dyn Bodies,
 }
 
@@ -3648,7 +3651,7 @@ fn ensure_cha_callee_ref(
     func: &mut Func,
     entry: ChaImplEntry,
     external: &dyn Bodies,
-    cha_imports: &mut GuardedVec<ImportedRef>,
+    cha_imports: &mut alloc::vec::Vec<ImportedRef>,
 ) -> Option<RefId> {
     for (idx, rec) in func.refs.iter().enumerate() {
         if RefKind::from_word(rec.kind) != Some(RefKind::Func) {
@@ -3749,29 +3752,29 @@ fn devirt_module_cha_and_pgo(
     external: &dyn Bodies,
     indirect: &dyn IndirectProfiles,
     min_hit_percent: u8,
-) -> Result<GuardedVec<GuardedVec<ImportedRef>>, SimplifyError> {
+) -> Result<alloc::vec::Vec<alloc::vec::Vec<ImportedRef>>, SimplifyError> {
     /// Dominant monomorphic threshold for `BPG1` PIC: when target #0 accounts for `>= 90%` of
     /// executions, emit a single fast branch without a second cold check arm.
     const PIC_DOMINANT_PERCENT: u8 = 90;
 
     let n = module.len();
-    let mut cha_imports = scratch_vec(n);
+    let mut cha_imports = alloc::vec::Vec::with_capacity(n);
     for _ in 0..n {
-        cha_imports.push(guard_vec(alloc::vec::Vec::new()));
+        cha_imports.push(alloc::vec::Vec::new());
     }
     if n == 0 {
         return Ok(cha_imports);
     }
 
     // 1. Collect per-body signature fingerprints, vtable slot maps, and address-taken implementers.
-    let mut body_sig_fps: GuardedVec<Option<u64>> = scratch_vec(n);
+    let mut body_sig_fps: alloc::vec::Vec<Option<u64>> = alloc::vec::Vec::with_capacity(n);
     for mb in module.iter() {
         let view = mb.func.view();
         body_sig_fps.push(sig_fingerprint(view, SigId(view.head.sig)));
     }
 
-    let mut impls: GuardedVec<ChaImplEntry> = guard_vec(alloc::vec::Vec::new());
-    let mut vtable_slots: GuardedVec<VtableSlotEntry> = guard_vec(alloc::vec::Vec::new());
+    let mut impls: alloc::vec::Vec<ChaImplEntry> = alloc::vec::Vec::new();
+    let mut vtable_slots: alloc::vec::Vec<VtableSlotEntry> = alloc::vec::Vec::new();
     let mut any_indirect_call = false;
     let signature = |cid: BodyId| {
         let &idx = id_to_index.get(&cid)?;
@@ -3944,9 +3947,9 @@ fn devirt_module_cha_and_pgo(
         };
 
         // Step 2a: Direct unguarded devirt (FuncAddr, exact known vtable).
-        let mut direct_targets: GuardedVec<DirectTarget> = guard_vec(alloc::vec::Vec::new());
-        let mut pending_cha_direct: GuardedVec<(u32, SigId, ChaImplEntry)> =
-            guard_vec(alloc::vec::Vec::new());
+        let mut direct_targets: alloc::vec::Vec<DirectTarget> = alloc::vec::Vec::new();
+        let mut pending_cha_direct: alloc::vec::Vec<(u32, SigId, ChaImplEntry)> =
+            alloc::vec::Vec::new();
         {
             let view = mb.func.view();
             for inst in 0..view.len() {
@@ -4028,7 +4031,8 @@ fn devirt_module_cha_and_pgo(
                 hit1: u8,
                 second: Option<(ChaImplEntry, u8)>,
             }
-            let mut pending_pic: GuardedVec<PendingPic> = scratch_vec(bpg_sites.len());
+            let mut pending_pic: alloc::vec::Vec<PendingPic> =
+                alloc::vec::Vec::with_capacity(bpg_sites.len());
             {
                 let view = mb.func.view();
                 for site in bpg_sites.iter() {
@@ -4097,7 +4101,8 @@ fn devirt_module_cha_and_pgo(
                 }
             }
             if !pending_pic.is_empty() {
-                let mut pic_targets: GuardedVec<IndirectTarget> = scratch_vec(pending_pic.len());
+                let mut pic_targets: alloc::vec::Vec<IndirectTarget> =
+                    alloc::vec::Vec::with_capacity(pending_pic.len());
                 for p in pending_pic.iter() {
                     let Some(r1) = ensure_cha_callee_ref(mb.id, &mut mb.func, p.e1, external, imps)
                     else {
@@ -4135,7 +4140,7 @@ fn devirt_module_cha_and_pgo(
             e1: ChaImplEntry,
             e2: Option<ChaImplEntry>,
         }
-        let mut pending_guarded: GuardedVec<PendingGuarded> = guard_vec(alloc::vec::Vec::new());
+        let mut pending_guarded: alloc::vec::Vec<PendingGuarded> = alloc::vec::Vec::new();
         {
             let view = mb.func.view();
             for inst in 0..view.len() {
@@ -4210,8 +4215,8 @@ fn devirt_module_cha_and_pgo(
             }
         }
         if !pending_guarded.is_empty() {
-            let mut guarded_targets: GuardedVec<IndirectTarget> =
-                scratch_vec(pending_guarded.len());
+            let mut guarded_targets: alloc::vec::Vec<IndirectTarget> =
+                alloc::vec::Vec::with_capacity(pending_guarded.len());
             for p in pending_guarded.iter() {
                 let Some(r1) = ensure_cha_callee_ref(mb.id, &mut mb.func, p.e1, external, imps)
                 else {
@@ -4248,8 +4253,8 @@ fn devirt_module_cha_and_pgo(
             cand_start: usize,
             cand_len: usize,
         }
-        let mut pending_defunc: GuardedVec<PendingDefunc> = guard_vec(alloc::vec::Vec::new());
-        let mut pending_entries: GuardedVec<ChaImplEntry> = guard_vec(alloc::vec::Vec::new());
+        let mut pending_defunc: alloc::vec::Vec<PendingDefunc> = alloc::vec::Vec::new();
+        let mut pending_entries: alloc::vec::Vec<ChaImplEntry> = alloc::vec::Vec::new();
         {
             let view = mb.func.view();
             for inst in 0..view.len() {
@@ -4275,7 +4280,7 @@ fn devirt_module_cha_and_pgo(
                 let cand_start = pending_entries.len();
                 let mut overflowed = false;
                 if let Some(method_off) = dynamic_method_offset(view, inst) {
-                    let mut seen_ids: GuardedVec<BodyId> = guard_vec(alloc::vec::Vec::new());
+                    let mut seen_ids: alloc::vec::Vec<BodyId> = alloc::vec::Vec::new();
                     for &ve in vtable_slots.iter() {
                         if ve.slot_offset == VtableSlotOffset::Method(method_off) && ve.sig_fp == fp
                         {
@@ -4324,9 +4329,10 @@ fn devirt_module_cha_and_pgo(
             }
         }
         if !pending_defunc.is_empty() {
-            let mut resolved_refs: GuardedVec<RefId> = scratch_vec(pending_entries.len());
-            let mut site_ranges: GuardedVec<(u32, SigId, usize, usize)> =
-                scratch_vec(pending_defunc.len());
+            let mut resolved_refs: alloc::vec::Vec<RefId> =
+                alloc::vec::Vec::with_capacity(pending_entries.len());
+            let mut site_ranges: alloc::vec::Vec<(u32, SigId, usize, usize)> =
+                alloc::vec::Vec::with_capacity(pending_defunc.len());
             for p in pending_defunc.iter() {
                 let ref_start = resolved_refs.len();
                 let mut all_ok = true;
@@ -4355,7 +4361,8 @@ fn devirt_module_cha_and_pgo(
                 }
             }
             if !site_ranges.is_empty() {
-                let mut sites: GuardedVec<DefuncSite<'_>> = scratch_vec(site_ranges.len());
+                let mut sites: alloc::vec::Vec<DefuncSite<'_>> =
+                    alloc::vec::Vec::with_capacity(site_ranges.len());
                 for &(inst_u32, sig_id, start, len) in site_ranges.iter() {
                     sites.push(
                         DefuncSite::from_callee_set(
@@ -4731,7 +4738,7 @@ pub(crate) fn for_eval(view: View<'_>) -> Func {
 
     let rets = view.sig(SigId(view.head.sig)).rets;
     assert_eq!(rets.len(), 1);
-    let mut values = scratch_vec(view.len());
+    let mut values = alloc::vec::Vec::with_capacity(view.len());
     let mut inserted = 0;
     for i in 0..view.len() {
         values.push(u32_of(i + inserted));
@@ -4773,11 +4780,11 @@ mod tests {
         HeapFwdCallRole, HeapSymbol, IndirectSiteEntry, InlinePolicy, LtoRunner, Map, ModuleBody,
         NoIndirectProfiles, NoopLtoNodeWatch, Op, OptLtoOpts, OptimizedBodies, OwnVec,
         PgoSiteTable, RefId, RegBudget, SequentialDagOutputs, SequentialLtoRunner, SimplifyError,
-        SiteWeights, Target, View, eliminate_self_tail_calls, for_eval, guard_vec,
-        lto_optimize_module, lto_optimize_module_opt,
-        lto_optimize_module_opt_with_alloc_classifier, lto_optimize_module_par,
-        lto_optimize_module_par_with_watch, lto_optimize_module_with_budget,
-        plan_reg_pressure_inline, run_dag_sequential, scratch_vec, to_idx, u32_of,
+        SiteWeights, Target, View, eliminate_self_tail_calls, for_eval, lto_optimize_module,
+        lto_optimize_module_opt, lto_optimize_module_opt_with_alloc_classifier,
+        lto_optimize_module_par, lto_optimize_module_par_with_watch,
+        lto_optimize_module_with_budget, plan_reg_pressure_inline, run_dag_sequential, to_idx,
+        u32_of,
     };
     use crate::tests::{must_ok, must_ok_msg, must_some, must_some_msg};
     use crate::{
@@ -6380,14 +6387,14 @@ mod tests {
             where
                 F: Fn(usize, &dyn DagOutputs<T>) -> T + Sync,
             {
-                let mut remaining = guard_vec({ <[_]>::to_vec(deps_count) });
+                let mut remaining = { <[_]>::to_vec(deps_count) };
                 let mut ready = DagReadyHeap::with_capacity(node_count);
                 for (u, &deg) in deps_count.iter().enumerate() {
                     if deg == 0 {
                         ready.push(priorities[u], u32_of(u));
                     }
                 }
-                let mut slots = scratch_vec(node_count);
+                let mut slots = alloc::vec::Vec::with_capacity(node_count);
                 for _ in 0..node_count {
                     slots.push(None);
                 }
@@ -6465,8 +6472,8 @@ mod tests {
         const INLINED_CALLERS: usize = 4;
         const TOTAL: usize = LEAVES + UNCHANGED_CALLERS + INLINED_CALLERS;
 
-        let mut ids = scratch_vec(TOTAL);
-        let mut funcs = scratch_vec(TOTAL);
+        let mut ids = alloc::vec::Vec::with_capacity(TOTAL);
+        let mut funcs = alloc::vec::Vec::with_capacity(TOTAL);
         for i in 0..TOTAL {
             let mut b = [0u8; 32];
             b[0] = 0xD0;

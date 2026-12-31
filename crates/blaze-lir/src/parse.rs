@@ -10,7 +10,6 @@ use blaze_format::SpanRef;
 use blaze_ids::ContentId;
 
 use crate::{
-    GuardedVec,
     flags::{self, AtomicRmw, FloatCond, IntCond},
     func::{
         AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, BlockKind, CompoundRec, Conv,
@@ -18,7 +17,6 @@ use crate::{
         IntrinsicRec, MemAttrsRec, NONE, ParamFactsRec, ParamKind, ParamRec, PositionField,
         RangeRec, RefKind, RefRec, SigRec, SlotKind, SlotRec, VarRec,
     },
-    guard_vec,
     op::{Field, Layout, Op},
     ty::{Scalar, Ty},
 };
@@ -121,9 +119,9 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '+')
 }
 
-fn lex<'a>(line: &'a str, number: usize) -> Result<GuardedVec<Tok<'a>>> {
+fn lex<'a>(line: &'a str, number: usize) -> Result<alloc::vec::Vec<Tok<'a>>> {
     // alloc: one line's tokens, parse being a test and tool path
-    let mut toks = guard_vec(Vec::new());
+    let mut toks = Vec::new();
     let mut chars = line.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         if c.is_whitespace() {
@@ -415,7 +413,7 @@ impl<'t, 'a> Line<'t, 'a> {
     }
 
     /// `0x` and hex words, the most significant first: the words little-endian.
-    fn hex_words(&mut self, words: u32) -> Result<GuardedVec<u32>> {
+    fn hex_words(&mut self, words: u32) -> Result<alloc::vec::Vec<u32>> {
         let at = self.at;
         let word = self.word("a constant in hex")?;
         let words = crate::index(words);
@@ -435,7 +433,7 @@ impl<'t, 'a> Line<'t, 'a> {
             self.at = at;
             self.err("space for constant words").because(ParseCause::Allocation(cause.into()))
         })?;
-        let mut out = guard_vec(buffer);
+        let mut out = buffer;
         for chunk in chunks {
             let word = const_hex::decode_to_array::<_, 4>(chunk).map_err(|cause| {
                 self.at = at;
@@ -952,7 +950,7 @@ fn asm(line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
 }
 
 /// Reads a target: `blockN(args)`.
-fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<u32>) -> Result<()> {
+fn target(line: &mut Line<'_, '_>, words: &mut alloc::vec::Vec<u32>) -> Result<()> {
     words.push(line.id("block", "a block")?);
     let count = words.len();
     words.push(0);
@@ -983,7 +981,7 @@ fn instruction(line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
         return Err(line.err("an operation"));
     };
     // alloc: a flag name list, parse being a test and tool path
-    let mut names = guard_vec(Vec::new());
+    let mut names = Vec::new();
     for part in parts {
         names.push(part);
     }
@@ -997,7 +995,7 @@ fn instruction(line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
         false => Ty::NONE,
     };
     // alloc: one instruction's operand words, parse being a test and tool path
-    let mut words = guard_vec(Vec::new());
+    let mut words = Vec::new();
     let mut scrutinee = None;
     for (i, &field) in info.layout.fields().iter().enumerate() {
         if i > 0 {

@@ -59,8 +59,6 @@
 
 use core::fmt;
 
-use crate::{GuardedVec, guard_filled, scratch_vec};
-
 use crate::{
     Block, Func, Op, Ty, VerifyError, View,
     func::{BlockKind, Ext, NONE, ParamKind, ParamRec, SigRec, SlotKind, SlotRec},
@@ -289,8 +287,8 @@ impl OsrPlan {
 struct HeaderKeys {
     // None permanently excludes the header. During scatter each surviving
     // count becomes the next write position in that header's slice.
-    counts: GuardedVec<Option<usize>>,
-    pairs: GuardedVec<(u32, LiveKey)>,
+    counts: alloc::vec::Vec<Option<usize>>,
+    pairs: alloc::vec::Vec<(u32, LiveKey)>,
     remaining: usize,
     max_live: usize,
 }
@@ -371,8 +369,8 @@ pub fn plan_osr_entries(
     let uses = osr_uses(view, inst_block, &cfg.region, &mut plan.work)?;
     let effective_max_live = max_live.min(usize::from(u16::MAX));
     let mut keys = HeaderKeys {
-        counts: guard_filled(remaining, Some(0)),
-        pairs: scratch_vec(0),
+        counts: alloc::vec![Some(0); remaining],
+        pairs: alloc::vec::Vec::with_capacity(0),
         remaining,
         max_live: effective_max_live,
     };
@@ -396,9 +394,9 @@ fn normal_successor(view: &View<'_>, at: usize) -> Option<Block> {
 
 struct OsrCfg {
     cfg: crate::cfg::CfgAnalysis,
-    candidates: GuardedVec<u32>,
-    header_idx: GuardedVec<u32>,
-    region: GuardedVec<bool>,
+    candidates: alloc::vec::Vec<u32>,
+    header_idx: alloc::vec::Vec<u32>,
+    region: alloc::vec::Vec<bool>,
 }
 
 /// Share the verified function's CFG and dominators. Two multi-block searches suffice regardless of
@@ -418,7 +416,7 @@ fn osr_cfg(
         }));
     }
 
-    let mut seen_order = guard_filled(n, false);
+    let mut seen_order = alloc::vec![false; n];
     let mut prev_pos = None;
     for &b in order {
         work.blocks_visited += 1;
@@ -445,8 +443,8 @@ fn osr_cfg(
         }));
     }
 
-    let mut back_edge = guard_filled(n, false);
-    let mut invoke_normal = guard_filled(n, false);
+    let mut back_edge = alloc::vec![false; n];
+    let mut invoke_normal = alloc::vec![false; n];
     for &src in cfg.rpo.as_slice() {
         work.blocks_visited += 1;
         // Selection can fold away arms that entry_variant still copies.
@@ -475,8 +473,8 @@ fn osr_cfg(
     }
 
     // Any header that can get back to block zero would copy the original entry.
-    let mut reaches_entry = guard_filled(n, false);
-    let mut queue = scratch_vec(0);
+    let mut reaches_entry = alloc::vec![false; n];
+    let mut queue = alloc::vec::Vec::with_capacity(0);
     write(&mut reaches_entry, 0, true)?;
     queue.push(0u32);
     let mut head = 0;
@@ -493,9 +491,9 @@ fn osr_cfg(
         }
     }
 
-    let mut header_idx = guard_filled(n, NONE);
-    let mut candidates = scratch_vec(0);
-    let mut region = guard_filled(n, false);
+    let mut header_idx = alloc::vec![NONE; n];
+    let mut candidates = alloc::vec::Vec::with_capacity(0);
+    let mut region = alloc::vec![false; n];
     queue.clear();
     for &b in order {
         work.blocks_visited += 1;
@@ -536,14 +534,18 @@ fn osr_cfg(
 
 /// Use sites grouped by value or slot number.
 struct Buckets {
-    offsets: GuardedVec<usize>,
-    pairs: GuardedVec<(u32, u32)>,
-    data: GuardedVec<u32>,
+    offsets: alloc::vec::Vec<usize>,
+    pairs: alloc::vec::Vec<(u32, u32)>,
+    data: alloc::vec::Vec<u32>,
 }
 
 impl Buckets {
     fn new(n: usize) -> Self {
-        Self { offsets: guard_filled(n, 0), pairs: scratch_vec(0), data: scratch_vec(0) }
+        Self {
+            offsets: alloc::vec![0; n],
+            pairs: alloc::vec::Vec::with_capacity(0),
+            data: alloc::vec::Vec::with_capacity(0),
+        }
     }
 
     fn push(&mut self, row: u32, block: u32) -> Result<(), LoopEntryError> {
@@ -567,10 +569,8 @@ impl Buckets {
             *cursor = cursor.checked_sub(1).ok_or(LoopEntryError::TooLarge)?;
             write(&mut self.data, *cursor, block)?;
         }
-        {
-            self.pairs.0.clear();
-            self.pairs.0.shrink_to_fit()
-        }
+        self.pairs.clear();
+        self.pairs.shrink_to_fit();
         Ok(())
     }
 
@@ -584,7 +584,7 @@ impl Buckets {
 struct OsrUses {
     values: Buckets,
     slots: Buckets,
-    overflow: GuardedVec<u32>,
+    overflow: alloc::vec::Vec<u32>,
 }
 
 fn osr_uses(
@@ -596,9 +596,9 @@ fn osr_uses(
     let n = number(view.len())?;
     let mut values = Buckets::new(view.len());
     let mut slots = Buckets::new(view.slots.len());
-    let mut overflow = scratch_vec(0);
-    let mut last_value = guard_filled(view.len(), NONE);
-    let mut last_slot = guard_filled(view.slots.len(), NONE);
+    let mut overflow = alloc::vec::Vec::with_capacity(0);
+    let mut last_value = alloc::vec![NONE; view.len()];
+    let mut last_slot = alloc::vec![NONE; view.slots.len()];
     for b in 0..view.blocks() {
         if !read(region, b)? {
             continue;
@@ -687,13 +687,13 @@ fn walk_osr_keys(
         Slot,
     }
 
-    let mut seen = guard_filled(view.blocks(), 0u32);
-    let mut unkilled_count = guard_filled(view.blocks(), 0usize);
-    let mut group_seen = guard_filled(view.blocks(), 0u32);
-    let mut group_count = guard_filled(view.blocks(), 0usize);
+    let mut seen = alloc::vec![0u32; view.blocks()];
+    let mut unkilled_count = alloc::vec![0usize; view.blocks()];
+    let mut group_seen = alloc::vec![0u32; view.blocks()];
+    let mut group_count = alloc::vec![0usize; view.blocks()];
     let mut group_stamp = 0u32;
     let mut last_group = None;
-    let mut stack = scratch_vec(0);
+    let mut stack = alloc::vec::Vec::with_capacity(0);
     let mut stamp = 0u32;
     let mut walk = |seeds: &[u32],
                     source: Source,
@@ -727,7 +727,9 @@ fn walk_osr_keys(
         let advance = |count: usize| {
             if passable { count.saturating_add(1) } else { limit.saturating_add(1) }
         };
-        let mut visit = |block: u32, stack: &mut GuardedVec<u32>| -> Result<(), LoopEntryError> {
+        let mut visit = |block: u32,
+                         stack: &mut alloc::vec::Vec<u32>|
+         -> Result<(), LoopEntryError> {
             let b = index(block)?;
             // Saturated unkilled walks already disqualified every candidate
             // that can reach this block, even for later internal values.
@@ -769,7 +771,7 @@ fn walk_osr_keys(
         Ok(work.walk_steps - start)
     };
 
-    let mut dom_has_cand = guard_filled(view.blocks(), false);
+    let mut dom_has_cand = alloc::vec![false; view.blocks()];
     refresh_dom_cands(&cfg.cfg, &cfg.header_idx, &keys.counts, &mut dom_has_cand)?;
     let mut last_remaining = keys.remaining;
     let mut steps_since_refresh = 0u64;
@@ -870,8 +872,8 @@ pub fn entry_variant_planted(
     let header_params = view.params(header);
     // Per value: listed, and whether its definition is copied (then it is demoted, unless it
     // is a parameter of the header, which the head's `jump` passes).
-    let mut listed = guard_filled(values, false);
-    let mut demoted = guard_filled(values, false);
+    let mut listed = alloc::vec![false; values];
+    let mut demoted = alloc::vec![false; values];
     for row in rows.iter() {
         if let Row::Value(v) = *row {
             let at = index(v)?;
@@ -884,7 +886,7 @@ pub fn entry_variant_planted(
     }
     // A verified normal return block has exactly one incoming edge. Its first
     // instruction can therefore spill the result without touching unwind or label paths.
-    let mut normal_result = guard_filled(blocks, NONE);
+    let mut normal_result = alloc::vec![NONE; blocks];
     for (b, _) in region.iter().enumerate().filter(|(_, reached)| **reached) {
         let at = view.terminator(Block(number(b)?));
         if let Some(normal) = normal_successor(&view, at) {
@@ -913,13 +915,13 @@ pub fn entry_variant_planted(
     func.variables.clear();
     // The slots: the function's own but those the fast frame keeps (listed), then one a
     // demoted value.
-    let mut kept = guard_filled(view.slots.len(), false);
+    let mut kept = alloc::vec![false; view.slots.len()];
     for row in rows.iter() {
         if let Row::Slot(s) = *row {
             write(&mut kept, index(s)?, true)?;
         }
     }
-    let mut slot_row = guard_filled(view.slots.len(), NONE);
+    let mut slot_row = alloc::vec![NONE; view.slots.len()];
     for (slot, rec) in view.slots.iter().enumerate() {
         if !read(&kept, slot)? {
             write(&mut slot_row, slot, number(func.slots.len())?)?;
@@ -957,7 +959,7 @@ pub fn entry_variant_planted(
     func.sigs.push(SigRec { first, params, rets: own.rets, conv: own.conv, bits: 0, pad: [0; 2] });
 
     // Block 0 is the head; then the blocks reached from the header, in the function's order.
-    let mut block_map = guard_filled(blocks, NONE);
+    let mut block_map = alloc::vec![NONE; blocks];
     let mut tail = 1u32;
     for (b, _) in region.iter().enumerate().filter(|(_, reached)| **reached) {
         write(&mut block_map, b, tail)?;
@@ -967,22 +969,22 @@ pub fn entry_variant_planted(
         view,
         plant,
         func,
-        map: guard_filled(values, NONE),
+        map: alloc::vec![NONE; values],
         block_map,
         slot_row,
-        slot_ptr: guard_filled(view.slots.len(), NONE),
+        slot_ptr: alloc::vec![NONE; view.slots.len()],
         demoted,
-        demote_addr: guard_filled(values, NONE),
+        demote_addr: alloc::vec![NONE; values],
         def_block,
         current: NONE,
-        fetched: guard_filled(values, NONE),
-        fetched_in: guard_filled(values, NONE),
-        fixups: scratch_vec(0),
+        fetched: alloc::vec![NONE; values],
+        fetched_in: alloc::vec![NONE; values],
+        fixups: alloc::vec::Vec::with_capacity(0),
     };
 
     // ---- the head ----
     e.begin(BlockKind::Normal)?;
-    let mut words = scratch_vec(rows.len());
+    let mut words = alloc::vec::Vec::with_capacity(rows.len());
     for _ in 0..rows.len() {
         words.push(e.raw(Op::Param, 0, word, 0, 0, 0)?);
     }
@@ -1010,7 +1012,7 @@ pub fn entry_variant_planted(
         }
     }
     // The header's parameters: the head's value of each listed one, `uninit` for another.
-    let mut args = scratch_vec(header_params.len());
+    let mut args = alloc::vec::Vec::with_capacity(header_params.len());
     for at in header_params.start..header_params.end {
         let arg = match read(&listed, at)? {
             true => read(&e.map, at)?,
@@ -1091,9 +1093,9 @@ enum Row {
 }
 
 /// The keys read into rows: sorted, each once, each a value of a type with a word or a slot.
-fn rows(view: &View<'_>, live: &[LiveKey]) -> Result<GuardedVec<Row>, LoopEntryError> {
+fn rows(view: &View<'_>, live: &[LiveKey]) -> Result<alloc::vec::Vec<Row>, LoopEntryError> {
     let values = view.len();
-    let mut rows = scratch_vec(live.len());
+    let mut rows = alloc::vec::Vec::with_capacity(live.len());
     let mut last: Option<u32> = None;
     for &LiveKey(key) in live {
         if last.is_some_and(|it| it >= key) {
@@ -1147,8 +1149,8 @@ fn word_form(ty: Ty, ptr_bits: u32) -> Option<WordForm> {
 }
 
 /// Per instruction, its block.
-fn block_of(view: &View<'_>) -> Result<GuardedVec<u32>, LoopEntryError> {
-    let mut of = guard_filled(view.len(), NONE);
+fn block_of(view: &View<'_>) -> Result<alloc::vec::Vec<u32>, LoopEntryError> {
+    let mut of = alloc::vec![NONE; view.len()];
     for b in 0..view.blocks() {
         for at in view.block(Block(number(b)?)) {
             write(&mut of, at, number(b)?)?;
@@ -1194,9 +1196,9 @@ fn successors(
 }
 
 /// The blocks reached from `from`, itself included.
-fn reach(view: &View<'_>, from: u32) -> Result<GuardedVec<bool>, LoopEntryError> {
-    let mut seen = guard_filled(view.blocks(), false);
-    let mut work = scratch_vec(0);
+fn reach(view: &View<'_>, from: u32) -> Result<alloc::vec::Vec<bool>, LoopEntryError> {
+    let mut seen = alloc::vec![false; view.blocks()];
+    let mut work = alloc::vec::Vec::with_capacity(0);
     write(&mut seen, index(from)?, true)?;
     work.push(from);
     while let Some(b) = work.pop() {
@@ -1221,26 +1223,26 @@ struct Emit<'v> {
     plant: Plant,
     func: Func,
     /// Per value of the function: its value here, [`NONE`] if nothing made it yet.
-    map: GuardedVec<u32>,
+    map: alloc::vec::Vec<u32>,
     /// Per block of the function: its block here, [`NONE`] if it is not copied.
-    block_map: GuardedVec<u32>,
+    block_map: alloc::vec::Vec<u32>,
     /// Per slot of the function: its row here, [`NONE`] for one the fast frame keeps.
-    slot_row: GuardedVec<u32>,
+    slot_row: alloc::vec::Vec<u32>,
     /// Per slot of the function the fast frame keeps: the head's pointer to it.
-    slot_ptr: GuardedVec<u32>,
-    demoted: GuardedVec<bool>,
+    slot_ptr: alloc::vec::Vec<u32>,
+    demoted: alloc::vec::Vec<bool>,
     /// Per demoted value: the head's address of its slot.
-    demote_addr: GuardedVec<u32>,
+    demote_addr: alloc::vec::Vec<u32>,
     /// Per demoted value: its defining block (a terminator's normal successor).
-    def_block: GuardedVec<u32>,
+    def_block: alloc::vec::Vec<u32>,
     /// The function's block being copied.
     current: u32,
     /// Per demoted value: its load in the block `fetched_in` names.
-    fetched: GuardedVec<u32>,
-    fetched_in: GuardedVec<u32>,
+    fetched: alloc::vec::Vec<u32>,
+    fetched_in: alloc::vec::Vec<u32>,
     /// The places that hold a value of the function, to be its value here once every block
     /// is copied: an index of `data` if the flag is set, else of `extra`.
-    fixups: GuardedVec<(u32, bool)>,
+    fixups: alloc::vec::Vec<(u32, bool)>,
 }
 
 impl Emit<'_> {

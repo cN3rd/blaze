@@ -21,10 +21,10 @@ use super::{
         push_mapped_extra, push_unary_emit,
     },
     decode::IntMode::{Fitting, ZeroIndex},
-    idx_or_zero as to_idx, scratch_filled, scratch_vec, set_at, to_u32,
+    idx_or_zero as to_idx, set_at, to_u32,
 };
 use crate::{
-    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Scalar, Ty, View,
+    Block, BlockKind, Flags, Func, IntCond, Op, Scalar, Ty, View,
     func::{ParamFactsRec, RefKind, SigId},
     verify,
 };
@@ -215,10 +215,10 @@ fn build_slp_tree(
     lanes: usize,
     elem_ty: Ty,
     elem_bytes: i64,
-    nodes: &mut GuardedVec<SlpNode>,
+    nodes: &mut alloc::vec::Vec<SlpNode>,
 ) -> Option<usize> {
-    let mut frames: GuardedVec<SlpFrame> = scratch_vec(32);
-    let mut results: GuardedVec<usize> = scratch_vec(32);
+    let mut frames: alloc::vec::Vec<SlpFrame> = alloc::vec::Vec::with_capacity(32);
+    let mut results: alloc::vec::Vec<usize> = alloc::vec::Vec::with_capacity(32);
     frames.push(SlpFrame::Visit { vals: root_vals, depth: 0 });
 
     while let Some(frame) = frames.pop() {
@@ -346,7 +346,7 @@ struct SlpPlan {
     dst_base: u32,
     dst_off: i32,
     dst_attr: u32,
-    nodes: GuardedVec<SlpNode>,
+    nodes: alloc::vec::Vec<SlpNode>,
     root: usize,
 }
 
@@ -360,13 +360,13 @@ pub fn slp_vectorize(view: View<'_>) -> Result<SlpOutput, SimplifyError> {
     if len < 4 || view.head.ptr_bits != 64 || view.has_suspend() {
         return Ok(SlpOutput { func: view.to_func_in(), stats: SlpStats::default() });
     }
-    let mut plans: GuardedVec<SlpPlan> = scratch_vec(0);
-    let mut skip_store = scratch_filled(len, false);
+    let mut plans: alloc::vec::Vec<SlpPlan> = alloc::vec::Vec::with_capacity(0);
+    let mut skip_store = alloc::vec![false; len];
 
     for b in 0..blocks {
         let range = view.block(Block(to_u32(b)));
         // Retain the safe load window for every candidate, including single i128 stores.
-        let mut st_list: GuardedVec<(usize, usize)> = scratch_vec(0);
+        let mut st_list: alloc::vec::Vec<(usize, usize)> = alloc::vec::Vec::with_capacity(0);
         let mut seg_start = range.start;
         for inst in range.start..(range.end - 1) {
             let op = view.op(inst);
@@ -472,7 +472,7 @@ pub fn slp_vectorize(view: View<'_>) -> Result<SlpOutput, SimplifyError> {
                 i += 1;
                 continue;
             };
-            let mut nodes = scratch_vec(0);
+            let mut nodes = alloc::vec::Vec::with_capacity(0);
             if let Some(root) = build_slp_tree(
                 &view,
                 safe_load_start,
@@ -514,8 +514,8 @@ pub fn slp_vectorize(view: View<'_>) -> Result<SlpOutput, SimplifyError> {
     let mut func = view.to_func_in();
     clear_code_columns(&mut func);
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     let mut next_plan = 0;
     for b in 0..blocks {
         func.block_starts.push(to_u32(func.ops.len()));
@@ -524,7 +524,8 @@ pub fn slp_vectorize(view: View<'_>) -> Result<SlpOutput, SimplifyError> {
             if let Some(plan) = plans.get(next_plan).filter(|p| p.last_store == inst) {
                 next_plan += 1;
                 // Emit packed 128-bit SIMD tree + single 128-bit vector store!
-                let mut emitted_nodes: GuardedVec<u32> = scratch_vec(plan.nodes.len());
+                let mut emitted_nodes: alloc::vec::Vec<u32> =
+                    alloc::vec::Vec::with_capacity(plan.nodes.len());
                 for &node in plan.nodes.iter() {
                     let v = match node {
                         SlpNode::Load { base, off, mem_attr } => {
@@ -844,7 +845,7 @@ pub fn vectorize_memchr_loops(view: View<'_>) -> Result<MemchrOutput, SimplifyEr
     let vpre_blk = to_u32(insert_at);
     let vloop_blk = to_u32(insert_at + 1);
     let vstep_blk = to_u32(insert_at + 2);
-    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
+    let mut blk_map: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) });
     }
@@ -861,8 +862,8 @@ pub fn vectorize_memchr_loops(view: View<'_>) -> Result<MemchrOutput, SimplifyEr
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         func.block_starts.push(to_u32(func.ops.len()));

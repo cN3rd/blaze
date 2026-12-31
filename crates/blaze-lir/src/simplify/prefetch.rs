@@ -29,10 +29,10 @@ use super::{
         map_data_val, push_bin, push_bin_emit, push_iconst, push_inst,
     },
     decode::IntMode::Narrow,
-    scratch_filled, scratch_vec, set_at, to_idx, to_u32,
+    set_at, to_idx, to_u32,
 };
 use crate::{
-    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Ty, View,
+    Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
     builder::{Builder, Full, MemAttrs, Param, Variadic},
     cfg::CfgAnalysis,
     func::{Conv, Ext, FnAttrs, IntrinsicId, IntrinsicRec, ParamKind, ParamRec, SigRec},
@@ -88,9 +88,9 @@ struct LoopPrefetchPlan {
     iv: u32,
     bound: u32,
     lookahead_delta: u64,
-    strided: GuardedVec<StridedLoad>,
+    strided: alloc::vec::Vec<StridedLoad>,
     /// Original loads of loop-carried successor pointers, in body order.
-    links: GuardedVec<usize>,
+    links: alloc::vec::Vec<usize>,
 }
 
 /// Checks whether `val` is `iv`, `iv << k`, or `iv * c` (for `c >= 1`).
@@ -147,7 +147,7 @@ fn emit_addr_with_off(
     base: EmitVal,
     off_val: u32,
     load_off: i32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let ptr =
         push_bin_emit(func, Op::PtrAdd, Flags::NONE, Ty::PTR, base, EmitVal::New(off_val), fixups);
@@ -240,8 +240,8 @@ pub fn insert_software_prefetch(
         return Ok(PrefetchOutput { func: view.to_func_in(), stats: PrefetchStats::default() });
     }
 
-    let mut inst_block = scratch_filled(len, 0u32);
-    let mut pred_counts = scratch_filled(blocks, 0u32);
+    let mut inst_block = alloc::vec![0u32; len];
+    let mut pred_counts = alloc::vec![0u32; blocks];
     for b in 0..blocks {
         let b32 = to_u32(b);
         for inst in view.block(Block(b32)) {
@@ -258,7 +258,7 @@ pub fn insert_software_prefetch(
     let cfg = CfgAnalysis::build(&view);
 
     let mut plans = { alloc::vec::Vec::new() };
-    let mut planned_body = scratch_filled(blocks, usize::MAX);
+    let mut planned_body = alloc::vec![usize::MAX; blocks];
 
     for hdr_idx in 0..blocks {
         let hdr = to_u32(hdr_idx);
@@ -388,9 +388,9 @@ pub fn insert_software_prefetch(
         }
 
         // Deduplicate during planning, preserving the first occurrence in body order.
-        let mut strided = scratch_vec(0);
+        let mut strided = alloc::vec::Vec::with_capacity(0);
         let mut seen: Set<StridedLoad, FixedState> = Set::with_hasher(FixedState::default());
-        let mut links = scratch_vec(0);
+        let mut links = alloc::vec::Vec::with_capacity(0);
 
         let is_invariant_base = |base: u32| -> bool {
             let bb = at_u32(&inst_block, to_idx(base));
@@ -474,8 +474,8 @@ pub fn insert_software_prefetch(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     let mut stats = PrefetchStats::default();
 
     for b in 0..blocks {

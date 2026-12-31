@@ -205,7 +205,7 @@ const fn mask_u64(bits: u32) -> u64 {
 
 /// Validated scalar integer ABI extracted from a pair of LIR views.
 struct ScalarAbi {
-    param_bits: crate::GuardedVec<u32>,
+    param_bits: alloc::vec::Vec<u32>,
     /// `None` for void (`-> ()`), `Some(bits)` for a single scalar integer return (`1..=64`).
     ret_bits: Option<u32>,
 }
@@ -233,12 +233,12 @@ fn check_compatible_abi(
         return Ok(None);
     }
 
-    let mut param_bits = crate::guard_vec({
+    let mut param_bits = {
         {
             let mut out = alloc::vec::Vec::new();
             out.try_reserve(b_params.len()).map(|()| out)
         }?
-    });
+    };
     for idx in 0..b_params.len() {
         let (Some(&tb_raw), Some(&ta_raw)) =
             (before.tys.get(b_params.start + idx), after.tys.get(a_params.start + idx))
@@ -382,14 +382,14 @@ fn eval_pair(
 /// Builds the deduplicated deterministic SMT boundary set for a scalar integer of width `bits`.
 fn boundary_values_for_width(
     bits: u32,
-) -> Result<crate::GuardedVec<u64>, alloc::collections::TryReserveError> {
+) -> Result<alloc::vec::Vec<u64>, alloc::collections::TryReserveError> {
     let m = mask_u64(bits);
-    let mut out = crate::guard_vec({
+    let mut out = {
         {
             let mut out = alloc::vec::Vec::new();
             out.try_reserve(BOUNDARY_SEEDS.len() + 4).map(|()| out)
         }?
-    });
+    };
     let mut push_unique = |v: u64| {
         let masked = v & m;
         if !out.as_slice().contains(&masked) {
@@ -432,7 +432,7 @@ pub fn validate_equivalence(
     };
 
     let n_params = abi.param_bits.len();
-    let mut args_u64 = crate::guard_vec({
+    let mut args_u64 = {
         {
             let item = 0u64;
             let len = n_params;
@@ -442,8 +442,8 @@ pub fn validate_equivalence(
                 out
             })
         }?
-    });
-    let mut args_vals = crate::guard_vec({
+    };
+    let mut args_vals = {
         {
             let item = Val::Int(0);
             let len = n_params;
@@ -453,7 +453,7 @@ pub fn validate_equivalence(
                 out
             })
         }?
-    });
+    };
 
     // Compute exact total bit-vector domain cardinality `product(2^bits(param_i))`.
     let mut total_domain: Option<u128> = Some(1u128);
@@ -502,12 +502,12 @@ pub fn validate_equivalence(
     // 2. Structured SMT boundary cartesian suite for wider bit-vector domains.
     {
         // Each domain contains at least 0 and 1. A 64th factor overflows cart_total.
-        let mut domains = crate::guard_vec({
+        let mut domains = {
             {
                 let mut out = alloc::vec::Vec::new();
                 out.try_reserve(n_params.min(63)).map(|()| out)
             }?
-        });
+        };
         let mut cart_total = 1u64;
         for &bits in abi.param_bits.as_slice() {
             let dom = boundary_values_for_width(bits)?;

@@ -2,7 +2,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use crate::guard_vec;
 pub use crate::static_profile::table::{
     BodyIdentity, BodyWeight, IndirectSiteEntry, IndirectTargetCount, MAX_INDIRECT_TARGETS,
     MAX_PGO_BODIES, MAX_PGO_IDENTITIES, MAX_PGO_INDIRECT_SITES, MAX_PGO_SITES, MatchConfidence,
@@ -70,8 +69,8 @@ pub fn cfg_shape_digest_of(view: View<'_>) -> [u8; 32] {
 
 impl StaticProfile for ModuleBody {
     fn estimate(module: &[Self]) -> PgoSiteTable {
-        let mut raw_sites = guard_vec(Vec::new());
-        let mut raw_bodies = crate::scratch_vec(module.len());
+        let mut raw_sites = Vec::new();
+        let mut raw_bodies = alloc::vec::Vec::with_capacity(module.len());
         for mb in module {
             let view = mb.func.view();
             let summary = FnSummary::compute(view);
@@ -170,8 +169,8 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody {
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause.into()))?;
-        let mut raw_sites = guard_vec(buffer);
-        let mut raw_bodies = crate::scratch_vec(module.len());
+        let mut raw_sites = buffer;
+        let mut raw_bodies = alloc::vec::Vec::with_capacity(module.len());
         for result in per_body {
             let (body_entry, sites) = result?;
             raw_bodies.push(body_entry);

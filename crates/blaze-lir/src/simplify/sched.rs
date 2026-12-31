@@ -174,7 +174,7 @@ fn is_gpr_live_pressure(view: &View<'_>, vi: usize) -> bool {
 /// Per-block backward CFG liveness over non-constant scalar GPR values (`live_out[b]`).
 struct CfgLiveness {
     words: usize,
-    live_out: crate::GuardedVec<u64>,
+    live_out: alloc::vec::Vec<u64>,
 }
 
 fn compute_cfg_liveness(view: &View<'_>) -> Option<CfgLiveness> {
@@ -195,7 +195,7 @@ fn compute_cfg_liveness(view: &View<'_>) -> Option<CfgLiveness> {
         let mut upward_use_col = alloc::vec![0u64; total_words];
         let mut live_in_col = alloc::vec![0u64; total_words];
         let (upward_use, live_in) = (&mut upward_use_col[..], &mut live_in_col[..]);
-        let mut live_out = crate::simplify::scratch_filled(total_words, 0u64);
+        let mut live_out = alloc::vec![0u64; total_words];
         let mut succ_starts = { alloc::vec::Vec::with_capacity(blocks + 1) };
         let mut succ_blocks = { alloc::vec::Vec::with_capacity(blocks * 2) };
 
@@ -792,12 +792,15 @@ impl KillCtx<'_, '_> {
 /// traversal order without scanning a node's previous replacements on insert.
 struct Replacements {
     seen: Set<(usize, usize), FixedState>,
-    edges: crate::GuardedVec<RepEdge>,
+    edges: alloc::vec::Vec<RepEdge>,
 }
 
 impl Replacements {
     fn new() -> Self {
-        Self { seen: Set::with_hasher(FixedState::default()), edges: super::scratch_vec(0) }
+        Self {
+            seen: Set::with_hasher(FixedState::default()),
+            edges: alloc::vec::Vec::with_capacity(0),
+        }
     }
 
     fn record(&mut self, node: usize, param: usize, head: &mut [usize]) -> bool {
@@ -846,11 +849,11 @@ const BLK_ACTIVE_DST: u8 = 1 << 1;
 fn collect_global_loop_reps<'id>(
     view: &View<'_>,
     func_inst: &mut FuncInstSoa<'id>,
-) -> crate::GuardedVec<RepEdge> {
+) -> alloc::vec::Vec<RepEdge> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 {
-        return super::scratch_vec(0);
+        return alloc::vec::Vec::with_capacity(0);
     }
 
     // Iterative DFS from entry block 0 to compute reverse-postorder indices (`rpo_pos`).
@@ -1144,7 +1147,7 @@ pub fn schedule_dag(view: View<'_>) -> Result<SchedOutput, SimplifyError> {
             func.block_starts.clear();
             func.block_kinds.clear();
 
-            let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+            let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
             for b in 0..blocks {
                 let b32 = to_u32(b);
@@ -1225,9 +1228,9 @@ pub fn schedule_dag(view: View<'_>) -> Result<SchedOutput, SimplifyError> {
                         },
                         seg_len,
                     );
-                    let mut succs = super::scratch_vec(seg_len);
-                    let mut op_starts = super::scratch_vec(seg_len + 1);
-                    let mut inst_ops = super::scratch_vec(seg_len * 2);
+                    let mut succs = alloc::vec::Vec::with_capacity(seg_len);
+                    let mut op_starts = alloc::vec::Vec::with_capacity(seg_len + 1);
+                    let mut inst_ops = alloc::vec::Vec::with_capacity(seg_len * 2);
                     let mut region_live = 0usize;
 
                     {
@@ -1251,7 +1254,7 @@ pub fn schedule_dag(view: View<'_>) -> Result<SchedOutput, SimplifyError> {
                         for i in 0..seg_len {
                             let orig = seg_start + i;
                             let op = view.op(orig);
-                            let row = super::scratch_vec::<usize>(0);
+                            let row = alloc::vec::Vec::<usize>::with_capacity(0);
                             {
                                 succs.push(row)
                             };
@@ -2156,12 +2159,12 @@ mod tests {
 
     fn operand_uses(
         view: &View<'_>,
-    ) -> (crate::GuardedVec<u32>, crate::GuardedVec<crate::GuardedVec<usize>>) {
+    ) -> (alloc::vec::Vec<u32>, alloc::vec::Vec<alloc::vec::Vec<usize>>) {
         let len = view.len();
-        let mut rem_uses = crate::simplify::scratch_filled(len, 0u32);
-        let mut inst_ops = crate::simplify::scratch_vec(len);
+        let mut rem_uses = alloc::vec![0u32; len];
+        let mut inst_ops = alloc::vec::Vec::with_capacity(len);
         for inst in 0..len {
-            let mut ops = crate::simplify::scratch_vec::<usize>(0);
+            let mut ops = alloc::vec::Vec::<usize>::with_capacity(0);
             for_each_use(view, inst, |v| {
                 let vi = to_idx(v);
                 if !ops.contains(&vi) {
@@ -2594,7 +2597,7 @@ mod tests {
         let sv = sched.func.view();
         must_ok(verify(sv));
 
-        let mut val_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
+        let mut val_uses = alloc::vec![0u32; sv.len()];
         for inst in 0..sv.len() {
             // Operand-only: separates the non-edge select from the edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -2713,7 +2716,7 @@ mod tests {
         must_ok(verify(sv));
 
         let loop_range = sv.block(Block(1));
-        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
+        let mut same_blk_uses = alloc::vec![0u32; sv.len()];
         for inst in loop_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -2940,7 +2943,7 @@ mod tests {
         must_ok(verify(sv));
 
         let body_range = sv.block(Block(2));
-        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
+        let mut same_blk_uses = alloc::vec![0u32; sv.len()];
         for inst in body_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -3195,7 +3198,7 @@ mod tests {
         let hdr_params = sv.params(Block(1));
         let r2_vi = hdr_params.start + 1;
         let body_range = sv.block(Block(2));
-        let mut same_blk_uses = crate::simplify::scratch_filled(sv.len(), 0u32);
+        let mut same_blk_uses = alloc::vec![0u32; sv.len()];
         for inst in body_range.clone() {
             // Operand-only: separates a select with an in-block reader from an edge-only one.
             for_each_operand_use(&sv, inst, |v| {
@@ -4045,7 +4048,7 @@ mod tests {
             let or_k2 = b.iconst(Ty::I64, 0x2468_ace1);
             let tbl_init = b.binary(Op::Xor, Flags::NONE, seed, or_k1);
             b.store(Flags::NONE, tbl_init, tbl_p, 0, MemAttrs::aligned(3));
-            let mut init_args = crate::simplify::scratch_vec(live_through + 9);
+            let mut init_args = alloc::vec::Vec::with_capacity(live_through + 9);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
                 {
@@ -4068,7 +4071,7 @@ mod tests {
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
-            let mut live_params = crate::simplify::scratch_vec(live_through);
+            let mut live_params = alloc::vec::Vec::with_capacity(live_through);
             for _ in 0..live_through {
                 {
                     live_params.push(b.param(Ty::I64))
@@ -4101,7 +4104,7 @@ mod tests {
             let cont = b.icmp(IntCond::Ne, next_rem, c0);
             b.store(Flags::NONE, final_sum, out_p, 0, MemAttrs::aligned(3));
 
-            let mut back_args = crate::simplify::scratch_vec(live_through + 9);
+            let mut back_args = alloc::vec::Vec::with_capacity(live_through + 9);
             for &p in live_params.iter() {
                 {
                     back_args.push(p)
@@ -4280,7 +4283,7 @@ mod tests {
                 b.store(Flags::NONE, init_v, tbl_p, off, MemAttrs::aligned(3));
             }
             let init_idx = b.binary(Op::And, Flags::NONE, seed, c7);
-            let mut init_args = crate::simplify::scratch_vec(live_through + 9);
+            let mut init_args = alloc::vec::Vec::with_capacity(live_through + 9);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
                 {
@@ -4306,7 +4309,7 @@ mod tests {
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
-            let mut live_params = crate::simplify::scratch_vec(live_through);
+            let mut live_params = alloc::vec::Vec::with_capacity(live_through);
             for _ in 0..live_through {
                 {
                     live_params.push(b.param(Ty::I64))
@@ -4341,7 +4344,7 @@ mod tests {
             let cont = b.icmp(IntCond::Ne, next_rem, c0);
             b.store(Flags::NONE, final_sum, elem_ptr, 0, MemAttrs::aligned(3));
 
-            let mut back_args = crate::simplify::scratch_vec(live_through + 9);
+            let mut back_args = alloc::vec::Vec::with_capacity(live_through + 9);
             for &p in live_params.iter() {
                 {
                     back_args.push(p)
@@ -4634,7 +4637,7 @@ mod tests {
             let init_idx1 = b.binary(Op::And, Flags::NONE, seed, c7);
             let shifted_seed = b.binary(Op::Lshr, Flags::NONE, seed, c3);
             let init_idx2 = b.binary(Op::And, Flags::NONE, shifted_seed, c7);
-            let mut init_args = crate::simplify::scratch_vec(live_through + 9);
+            let mut init_args = alloc::vec::Vec::with_capacity(live_through + 9);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
                 {
@@ -4666,7 +4669,7 @@ mod tests {
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
-            let mut live_params = crate::simplify::scratch_vec(live_through);
+            let mut live_params = alloc::vec::Vec::with_capacity(live_through);
             for _ in 0..live_through {
                 {
                     live_params.push(b.param(Ty::I64))
@@ -4704,7 +4707,7 @@ mod tests {
             let cont = b.icmp(IntCond::Ne, next_rem, c0);
             b.store(Flags::NONE, final_sum, out_p, 0, MemAttrs::aligned(3));
 
-            let mut back_args = crate::simplify::scratch_vec(live_through + 9);
+            let mut back_args = alloc::vec::Vec::with_capacity(live_through + 9);
             for &p in live_params.iter() {
                 {
                     back_args.push(p)

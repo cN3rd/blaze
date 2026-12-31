@@ -24,7 +24,6 @@
 
 use core::fmt;
 
-use crate::{GuardedVec, guard_vec};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -81,14 +80,12 @@ pub struct Legalized {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TableFailure {
     Limit(&'static str),
-    Allocation { table: &'static str, cause: alloc::collections::TryReserveError },
 }
 
 impl fmt::Display for TableFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Limit(table) => f.write_str(table),
-            Self::Allocation { table, cause } => write!(f, "{table} ({cause})"),
         }
     }
 }
@@ -114,10 +111,6 @@ pub enum LegalizeError {
 impl LegalizeError {
     fn full(table: &'static str) -> Self {
         Self::Full { table: TableFailure::Limit(table) }
-    }
-
-    fn allocation(table: &'static str, cause: alloc::collections::TryReserveError) -> Self {
-        Self::Full { table: TableFailure::Allocation { table, cause } }
     }
 }
 
@@ -146,7 +139,6 @@ impl fmt::Display for LegalizeError {
 impl core::error::Error for LegalizeError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::Full { table: TableFailure::Allocation { cause, .. } } => Some(cause),
             Self::Verify(error) => Some(error),
             Self::Full { table: TableFailure::Limit(_) }
             | Self::NoRoutine(_)
@@ -274,16 +266,16 @@ pub(super) struct Out<'v, 'r> {
     /// Per input instruction: its output value (a scalar) or the row of `lanes` where its
     /// lanes start (a vector); [`NONE`] until made. A scalar may be a [`PENDING`] word (an
     /// `extract` of a lane not yet made).
-    map: GuardedVec<u32>,
+    map: alloc::vec::Vec<u32>,
     /// Per-instruction representation, empty for the scalar-only tiers.
-    parts: GuardedVec<parts::Part>,
+    parts: alloc::vec::Vec<parts::Part>,
     /// Vector slots hold register parts or lanes, followed by any boundary conversions.
-    lanes: GuardedVec<u32>,
+    lanes: alloc::vec::Vec<u32>,
     /// Last scalar comparison emitted for each retained mask and lane.
     mask_lanes: Map<(u32, u32), u32, FixedState>,
     /// Per pending use: the input value and the lane.
-    pending: GuardedVec<(u32, u32)>,
-    holes: GuardedVec<Hole>,
+    pending: alloc::vec::Vec<(u32, u32)>,
+    holes: alloc::vec::Vec<Hole>,
     /// The `locs` word of the input instruction being rewritten.
     loc: u32,
     /// Unrepresentable generated operation. Discard the rewrite at the instruction boundary.
@@ -303,9 +295,8 @@ impl<'v, 'r> Out<'v, 'r> {
         func.locs.clear();
         func.block_starts.clear();
         func.block_kinds.clear();
-        let mut map = guard_vec(alloc::vec::Vec::new());
-        map.try_reserve_exact(view.len())
-            .map_err(|cause| LegalizeError::allocation("value map", cause))?;
+        let mut map = alloc::vec::Vec::new();
+        map.reserve_exact(view.len());
         for _ in 0..view.len() {
             map.push(NONE);
         }
@@ -314,11 +305,11 @@ impl<'v, 'r> Out<'v, 'r> {
             routines,
             func,
             map,
-            parts: guard_vec(alloc::vec::Vec::new()),
-            lanes: guard_vec(alloc::vec::Vec::new()),
+            parts: alloc::vec::Vec::new(),
+            lanes: alloc::vec::Vec::new(),
             mask_lanes: Map::with_hasher(FixedState::default()),
-            pending: guard_vec(alloc::vec::Vec::new()),
-            holes: guard_vec(alloc::vec::Vec::new()),
+            pending: alloc::vec::Vec::new(),
+            holes: alloc::vec::Vec::new(),
             loc: 0,
             bad_layout: None,
             stats: Legalized::default(),

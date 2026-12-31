@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 
 use crate::arith::{self, float, mask as width_mask, sext as sign_extend};
 use crate::func::{DataId, MemAttrsRec, RefId, RefKind, SigId};
-use crate::guard_vec;
+
 use crate::op::Target;
 use crate::ty::{Form, Scalar};
 use crate::{Block, Flags, Op, Ty, Value, View};
@@ -181,13 +181,10 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl SliceAliasTracker {
     fn check_aliases(&self) -> Result<(), EvalOutcome> {
         // Tokens index the registration order. Sort only a temporary index of live ranges.
-        let mut active = guard_vec(Vec::new());
+        let mut active = Vec::new();
         for slice in self.slices.iter() {
             if slice.active && !slice.range.is_empty() {
-                let Ok(_) = active.try_push((slice.alloc.0, slice.range.start, slice.range.end))
-                else {
-                    return Err(EvalOutcome::EvalFailed("alias index allocation failed"));
-                };
+                active.push((slice.alloc.0, slice.range.start, slice.range.end));
             }
         }
         active.as_mut_slice().sort_unstable();
@@ -258,7 +255,7 @@ impl EvalMem {
             }) else {
                 return Err(EvalOutcome::EvalFailed("allocation bytes exhausted"));
             };
-            let bytes = guard_vec(bytes);
+            let bytes = bytes;
             let Ok(states) = ({
                 let item = state;
                 let len = len;
@@ -270,7 +267,7 @@ impl EvalMem {
             }) else {
                 return Err(EvalOutcome::EvalFailed("byte states exhausted"));
             };
-            let states = guard_vec(states);
+            let states = states;
             let Ok(provenance) = ({
                 let item = None;
                 let len = len;
@@ -285,8 +282,8 @@ impl EvalMem {
             self.bufs.push(Buffer {
                 base,
                 alive: true,
-                bytes: bytes.into_inner(),
-                states: states.into_inner(),
+                bytes: bytes,
+                states: states,
                 provenance,
                 readonly,
                 is_stack_slot: false,
@@ -816,7 +813,7 @@ impl EvalMem {
         reference: RefId,
         data_bufs: &mut DataBuffers,
     ) -> Result<u32, EvalOutcome> {
-        let mut pending = guard_vec(Vec::new());
+        let mut pending = Vec::new();
         let id = self.queue_data(view, reference, data_bufs, &mut pending)?;
         let width = view.head.ptr_bits;
         let ptr_len = crate::index(width) / 8;
@@ -1127,13 +1124,11 @@ fn take_edge(
     view: View<'_>,
     target: Target<'_>,
     vals: &mut [SimVal],
-    scratch: &mut crate::GuardedVec<SimVal>,
+    scratch: &mut alloc::vec::Vec<SimVal>,
 ) -> Result<Block, EvalOutcome> {
     scratch.clear();
     for arg in target.args.iter() {
-        let Ok(_) = scratch.try_push(sim_value(vals, arg)?) else {
-            return Err(EvalOutcome::EvalFailed("block argument allocation failed"));
-        };
+        scratch.push(sim_value(vals, arg)?);
     }
     for (param, &value) in view.params(target.block).zip(scratch.as_slice()) {
         *vals.get_mut(param).ok_or(EvalOutcome::OutOfBounds)? = value;
@@ -1199,9 +1194,9 @@ fn body_key(view: View<'_>) -> BodyKey {
 
 struct CallFrame<'v> {
     view: View<'v>,
-    vals: crate::GuardedVec<SimVal>,
-    second: crate::GuardedVec<Option<SimVal>>,
-    uses: crate::GuardedVec<u8>,
+    vals: alloc::vec::Vec<SimVal>,
+    second: alloc::vec::Vec<Option<SimVal>>,
+    uses: alloc::vec::Vec<u8>,
     first_slot: usize,
     block: Block,
     next: usize,
@@ -1331,7 +1326,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 }
             }
         }
-        let mut vals = guard_vec({
+        let mut vals = {
             let Ok(values) = ({
                 let item = SimVal::Uninit;
                 let len = view.len();
@@ -1344,10 +1339,10 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values
-        });
-        let second = guard_vec(Vec::<Option<SimVal>>::new());
+        };
+        let second = Vec::<Option<SimVal>>::new();
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
-        let mut uses = guard_vec({
+        let mut uses = {
             let Ok(values) = ({
                 let item = 0u8;
                 let len = view.len();
@@ -1360,7 +1355,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
             values
-        });
+        };
         // Frame slots form a contiguous allocation range before any heap or static allocations.
         let first_slot = self.mem.bufs.len();
         for slot in view.slots {
@@ -1455,9 +1450,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         {
             proofs.insert(body_key(view), entry);
         }
-        let mut callers = guard_vec(Vec::new());
+        let mut callers = Vec::new();
         let mut active = self.enter(entry, args)?;
-        let mut scratch = guard_vec(Vec::new());
+        let mut scratch = Vec::new();
         'blocks: loop {
             let view = active.view;
             let ptr_bits = view.head.ptr_bits;
@@ -2139,21 +2134,13 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         }
                         scratch.clear();
                         for arg in o.values().iter() {
-                            let Ok(_) = scratch.try_push(sim_value(vals.as_slice(), arg)?) else {
-                                return Err(EvalOutcome::EvalFailed(
-                                    "call argument allocation failed",
-                                ));
-                            };
+                            scratch.push(sim_value(vals.as_slice(), arg)?);
                         }
                         if op == Op::TailCall {
                             self.mem.kill_stack_slots(first_slot, view.slots.len());
                             active = self.enter(verified, scratch.as_slice())?;
                         } else {
-                            let Ok(_) = callers.try_reserve(1) else {
-                                return Err(EvalOutcome::EvalFailed(
-                                    "call stack allocation failed",
-                                ));
-                            };
+                            callers.reserve(1);
                             active.next = inst + 1;
                             let child = self.enter(verified, scratch.as_slice())?;
                             callers.push(core::mem::replace(&mut active, child));

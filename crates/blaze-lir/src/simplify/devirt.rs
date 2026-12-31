@@ -502,7 +502,7 @@ pub fn speculative_devirt(
     if targets.is_empty() || view.head.ptr_bits != 64 {
         return Ok(DevirtOutput { func: view.to_func_in(), stats: DevirtStats::default() });
     }
-    let mut sites = crate::simplify::scratch_filled(view.len(), None);
+    let mut sites = alloc::vec![None; view.len()];
     let is_func = |r: RefId| {
         view.refs.get(r.index()).and_then(|rec| RefKind::from_word(rec.kind)) == Some(RefKind::Func)
     };
@@ -555,7 +555,7 @@ pub fn speculative_devirt(
     // and merge blocks, plus another guard and fast block for a second target.
     // Count splits before copying any edges, including forward references.
     let blocks = view.blocks();
-    let mut blk_map = super::scratch_vec(blocks);
+    let mut blk_map = alloc::vec::Vec::with_capacity(blocks);
     let mut next = 0usize;
     for b in 0..blocks {
         {
@@ -592,7 +592,7 @@ pub fn speculative_devirt(
     func.block_starts.reserve(next);
     func.block_kinds.reserve(next);
 
-    let mut val_map = crate::simplify::scratch_filled(view.len(), NONE);
+    let mut val_map = alloc::vec![NONE; view.len()];
 
     let push = |f: &mut Func, op: Op, fl: Flags, ty: Ty, data: u32, loc: u32| -> u32 {
         let idx = u32_of(f.ops.len());
@@ -605,7 +605,7 @@ pub fn speculative_devirt(
         idx
     };
 
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         func.block_starts.push(u32_of(func.ops.len()));

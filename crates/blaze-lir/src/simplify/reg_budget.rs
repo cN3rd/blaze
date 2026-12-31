@@ -93,8 +93,8 @@ pub fn plan_ssa_regalloc(view: View<'_>, budget: RegBudget) -> SsaRegPlan {
     // reachable RPO traversal can be compared as interval endpoints, since a
     // dominating definition can be physically laid out after its uses.
     let cfg = CfgAnalysis::build(&view);
-    let mut last_use = crate::simplify::scratch_filled(len, 0usize);
-    let mut max_latch = crate::simplify::scratch_filled(blocks, None::<usize>);
+    let mut last_use = alloc::vec![0usize; len];
+    let mut max_latch = alloc::vec![None::<usize>; blocks];
     let mut pos = 0usize;
     let mut total_cycles = 0u32;
     for &b in cfg.rpo.iter() {
@@ -131,9 +131,9 @@ pub fn plan_ssa_regalloc(view: View<'_>, budget: RegBudget) -> SsaRegPlan {
     // In reverse RPO the stack contains merged back-edge intervals whose
     // headers follow the current definition. Extend a use inside one of these
     // intervals to its last latch, then charge pressure over [def, end).
-    let mut stack = super::scratch_vec::<(usize, usize)>(0);
-    let mut gpr_delta = crate::simplify::scratch_filled(pos, 0i32);
-    let mut fpr_delta = crate::simplify::scratch_filled(pos, 0i32);
+    let mut stack = alloc::vec::Vec::<(usize, usize)>::with_capacity(0);
+    let mut gpr_delta = alloc::vec![0i32; pos];
+    let mut fpr_delta = alloc::vec![0i32; pos];
     for &b in cfg.rpo.iter().rev() {
         for inst in view.block(Block(b)).rev() {
             pos -= 1;
@@ -309,7 +309,7 @@ block2 normal:
         if len == 0 {
             return SsaRegPlan::default();
         }
-        let mut last_use = crate::simplify::scratch_vec(len);
+        let mut last_use = alloc::vec::Vec::with_capacity(len);
         for i in 0..len {
             {
                 last_use.push(i)
@@ -348,8 +348,8 @@ block2 normal:
                 });
             }
         }
-        let mut gpr_delta = crate::simplify::scratch_filled(len + 1, 0i32);
-        let mut fpr_delta = crate::simplify::scratch_filled(len + 1, 0i32);
+        let mut gpr_delta = alloc::vec![0i32; len + 1];
+        let mut fpr_delta = alloc::vec![0i32; len + 1];
         for inst in 0..len {
             let ty = Ty(view.tys[inst]);
             if ty == Ty::NONE || last_use[inst] <= inst {

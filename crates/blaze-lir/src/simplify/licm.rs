@@ -9,9 +9,9 @@
 use super::{
     SimplifyError,
     dce::{NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, for_each_operand_use},
-    scratch_filled, scratch_vec, set_at,
+    set_at,
 };
-use crate::{Block, Flags, Func, GuardedVec, Op, Ty, View, arith::wide_value, cfg::CfgAnalysis};
+use crate::{Block, Flags, Func, Op, Ty, View, arith::wide_value, cfg::CfgAnalysis};
 
 #[inline]
 fn u32_ix(v: u32) -> usize {
@@ -118,14 +118,14 @@ struct BodyLimit;
 /// Unique natural loop headers (sorted outermost-first by ascending `rpo_num`) with their
 /// deduplicated back-edge latches packed into flat CSR.
 struct HeaderGroupedLoops {
-    headers: GuardedVec<u32>,
-    latch_off: GuardedVec<u32>,
-    latch_data: GuardedVec<u32>,
+    headers: alloc::vec::Vec<u32>,
+    latch_off: alloc::vec::Vec<u32>,
+    latch_data: alloc::vec::Vec<u32>,
 }
 
 impl HeaderGroupedLoops {
     fn build(blocks: usize, dom: &CfgAnalysis) -> Self {
-        let mut latch_deg = scratch_filled(blocks, 0u32);
+        let mut latch_deg = alloc::vec![0u32; blocks];
         let mut total_back_edges: usize = 0;
 
         for &b in dom.rpo.iter() {
@@ -140,15 +140,15 @@ impl HeaderGroupedLoops {
             }
         }
 
-        let mut headers = scratch_vec(0);
+        let mut headers = alloc::vec::Vec::with_capacity(0);
         if total_back_edges == 0 {
-            let mut latch_off = scratch_vec(1);
+            let mut latch_off = alloc::vec::Vec::with_capacity(1);
             latch_off.push(0);
-            return Self { headers, latch_off, latch_data: scratch_vec(0) };
+            return Self { headers, latch_off, latch_data: alloc::vec::Vec::with_capacity(0) };
         }
 
         // Collect unique headers in ascending RPO order (outermost headers strictly before inner).
-        let mut header_slot = scratch_filled(blocks, NONE);
+        let mut header_slot = alloc::vec![NONE; blocks];
         for &b in dom.rpo.iter() {
             let bi = u32_ix(b);
             if get_u32(&latch_deg, bi).unwrap_or(0) > 0 {
@@ -158,8 +158,8 @@ impl HeaderGroupedLoops {
         }
 
         let n_headers = headers.len();
-        let mut latch_off = scratch_vec(n_headers.saturating_add(1));
-        let mut latch_cur = scratch_vec(n_headers);
+        let mut latch_off = alloc::vec::Vec::with_capacity(n_headers.saturating_add(1));
+        let mut latch_cur = alloc::vec::Vec::with_capacity(n_headers);
         let mut acc = 0u32;
         latch_off.push(0);
         for &h in headers.iter() {
@@ -168,7 +168,7 @@ impl HeaderGroupedLoops {
             latch_off.push(acc);
         }
 
-        let mut latch_data = scratch_filled(total_back_edges, NONE);
+        let mut latch_data = alloc::vec![NONE; total_back_edges];
         for &b in dom.rpo.iter() {
             for &to in dom.succs(b) {
                 if dom.dominates(to, b) {
@@ -198,8 +198,8 @@ impl HeaderGroupedLoops {
         dom: &CfgAnalysis,
         in_loop: &mut [bool],
         remaining: &mut [u8],
-        work: &mut GuardedVec<u32>,
-        body_blocks: &mut GuardedVec<u32>,
+        work: &mut alloc::vec::Vec<u32>,
+        body_blocks: &mut alloc::vec::Vec<u32>,
     ) -> Result<(), BodyLimit> {
         body_blocks.clear();
         work.clear();
@@ -319,18 +319,19 @@ pub fn hoist_loop_invariants(view: View<'_>) -> Result<(Func, u32), SimplifyErro
     let inst_block = super::dce::scratch_owners(&view);
 
     // `hoist_to[inst]` = target preheader block index, or `NONE`.
-    let mut hoist_to = scratch_filled(len, NONE);
-    let mut hoisted_by_preheader: GuardedVec<GuardedVec<usize>> = scratch_vec(blocks);
+    let mut hoist_to = alloc::vec![NONE; len];
+    let mut hoisted_by_preheader: alloc::vec::Vec<alloc::vec::Vec<usize>> =
+        alloc::vec::Vec::with_capacity(blocks);
     for _ in 0..blocks {
-        hoisted_by_preheader.push(scratch_vec(0));
+        hoisted_by_preheader.push(alloc::vec::Vec::with_capacity(0));
     }
     let mut total_hoisted = 0u32;
 
-    let mut in_loop = scratch_filled(blocks, false);
-    let mut in_any_loop = Some(scratch_filled(blocks, false));
-    let mut remaining = scratch_filled(blocks, MAX_BODY_VISITS);
-    let mut work = scratch_vec(0);
-    let mut body_blocks = scratch_vec(0);
+    let mut in_loop = alloc::vec![false; blocks];
+    let mut in_any_loop = Some(alloc::vec![false; blocks]);
+    let mut remaining = alloc::vec![MAX_BODY_VISITS; blocks];
+    let mut work = alloc::vec::Vec::with_capacity(0);
+    let mut body_blocks = alloc::vec::Vec::with_capacity(0);
 
     // 1. Collect each unique natural loop body ONCE (in outermost-first RPO order), marking
     //    `in_any_loop` and recording candidate `(preheader, body_range)` for valid single-preheader
@@ -340,8 +341,8 @@ pub fn hoist_loop_invariants(view: View<'_>) -> Result<(Func, u32), SimplifyErro
         body_start: usize,
         body_end: usize,
     }
-    let mut cand_loops: GuardedVec<CandidateLoop> = scratch_vec(0);
-    let mut cand_bodies = scratch_vec(0);
+    let mut cand_loops: alloc::vec::Vec<CandidateLoop> = alloc::vec::Vec::with_capacity(0);
+    let mut cand_bodies = alloc::vec::Vec::with_capacity(0);
 
     for (hi, &header) in loops.headers.iter().enumerate() {
         let latches = loops.latches(hi);
@@ -409,7 +410,7 @@ pub fn hoist_loop_invariants(view: View<'_>) -> Result<(Func, u32), SimplifyErro
     // 2. Hoist expensive 3-4-chunk 64-bit `Op::IconstWide` constants out of ALL enclosing loops
     //    to the nearest dominating non-loop block (computed in one `O(B)` RPO pass).
     if let Some(in_any_loop) = in_any_loop.filter(|m| !m.first().copied().unwrap_or(true)) {
-        let mut outer_non_loop = scratch_filled(blocks, NONE);
+        let mut outer_non_loop = alloc::vec![NONE; blocks];
         for &b in dom.rpo.iter() {
             let bi = u32_ix(b);
             if !in_any_loop.get(bi).copied().unwrap_or(true) {
@@ -542,8 +543,8 @@ pub fn hoist_loop_invariants(view: View<'_>) -> Result<(Func, u32), SimplifyErro
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         func.block_starts.push(usize_u32(func.ops.len()));

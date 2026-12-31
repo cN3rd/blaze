@@ -30,11 +30,8 @@
 //! builder refuses too: a caught unwind goes on in ordinary code, which nothing here has
 //! been shown to split right).
 
-use crate::{GuardedVec, guard_vec};
-
 use super::{
     CoroutineError, DIRECT, Emit, PANICKED, Plant, REMADE, Shape, Split, split_planted_with,
-    try_filled,
 };
 use crate::{Block, Op, Ty, View, func::BlockKind, func::NONE};
 
@@ -73,9 +70,9 @@ impl Panics {
 pub(super) struct Unwinds {
     /// The landing blocks of the body's `invoke`s, rising, each once: the cleanup paths'
     /// entries.
-    pub(super) landings: GuardedVec<u32>,
+    pub(super) landings: alloc::vec::Vec<u32>,
     /// Per block: the `invoke` whose normal block it is, [`NONE`] for another.
-    pub(super) invoked: GuardedVec<u32>,
+    pub(super) invoked: alloc::vec::Vec<u32>,
 }
 
 /// Reads the body's `invoke`s: their landing blocks, and per normal block its `invoke`. An
@@ -83,8 +80,8 @@ pub(super) struct Unwinds {
 /// instruction, the block its value is defined in) names that block for it.
 pub(super) fn unwinds(view: &View<'_>, defined_in: &mut [u32]) -> Result<Unwinds, CoroutineError> {
     let blocks = view.blocks();
-    let mut landings = guard_vec(alloc::vec::Vec::new());
-    let mut invoked = try_filled(blocks, NONE)?;
+    let mut landings = alloc::vec::Vec::new();
+    let mut invoked = alloc::vec![NONE; blocks];
     for b in 0..blocks {
         let at = view.terminator(Block(super::index_word(b)?));
         let op = view.op(at);
@@ -104,7 +101,7 @@ pub(super) fn unwinds(view: &View<'_>, defined_in: &mut [u32]) -> Result<Unwinds
         }
         *defined_in.get_mut(at).ok_or(CoroutineError::TooLarge)? = normal.0;
         *invoked.get_mut(normal.index()).ok_or(CoroutineError::TooLarge)? = super::index_word(at)?;
-        landings.try_push(unwind.0).map_err(|e| CoroutineError::Allocation(e))?;
+        landings.push(unwind.0);
     }
     landings.sort_unstable();
     landings.dedup();
@@ -167,14 +164,14 @@ impl Emit<'_, '_> {
         if Ty(*view.tys.get(invoke).ok_or(CoroutineError::TooLarge)?) == Ty::I1 {
             // `zext`'s one operand is its `data` word.
             let byte = self.push(Op::Zext, Ty::I8, &[super::index_word(invoke)?], loc)?;
-            self.fixups.try_push((byte, true)).map_err(|e| CoroutineError::Allocation(e))?;
+            self.fixups.push((byte, true));
             let _ = self.push(Op::Store, Ty::NONE, &[byte, state, home], loc)?;
         } else {
             // `store`'s first operand is the first word it puts in `extra`.
             let first = super::index_word(self.func.extra.len())?;
             let _ =
                 self.push(Op::Store, Ty::NONE, &[super::index_word(invoke)?, state, home], loc)?;
-            self.fixups.try_push((first, false)).map_err(|e| CoroutineError::Allocation(e))?;
+            self.fixups.push((first, false));
         }
         Ok(())
     }

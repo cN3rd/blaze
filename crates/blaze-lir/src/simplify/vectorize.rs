@@ -41,11 +41,11 @@ use super::{
         push_br, push_br_emit, push_icmp, push_icmp_emit, push_iconst, push_inst, push_jump_emit,
     },
     decode::{BoolMode, IntMode::ZeroIndex, disjoint_or_const},
-    idx_or_zero as to_idx, scratch_filled, scratch_vec, set_at, to_u32,
+    idx_or_zero as to_idx, set_at, to_u32,
     value_info::ValueInfo,
 };
 use crate::{
-    AlgebraicLaws, Block, Flags, Func, GuardedVec, IntCond, Op, Ty, Value, View,
+    AlgebraicLaws, Block, Flags, Func, IntCond, Op, Ty, Value, View,
     cfg::CfgAnalysis,
     func::{BlockKind, RefId},
     op::{ConstKind, IntExtendKind, MemoryRole},
@@ -187,7 +187,7 @@ const _: () = assert!(core::mem::size_of::<UnitStrideMem>() == 28);
 
 struct VecLoopPlan<'a> {
     /// Alias facts used when accepting this plan, reused for runtime guard emission.
-    assumes: GuardedVec<AssumeRel>,
+    assumes: alloc::vec::Vec<AssumeRel>,
     preheader: u32,
     pre_term: PreTerm,
     shape: LoopShape,
@@ -198,7 +198,7 @@ struct VecLoopPlan<'a> {
     /// Loop-invariant upper bound (`n` for counted IV, `end_ptr` for pointer IV).
     bound: u32,
     /// Secondary lockstep pointer IVs stepping by `1 << step_shift` in sync with primary IV.
-    sec_ptr_ivs: GuardedVec<SecPtrIv>,
+    sec_ptr_ivs: alloc::vec::Vec<SecPtrIv>,
     /// Working scalar element type (`I8`, `I16`, `I32`, `I64`, `F32`, `F64`).
     elem_ty: Ty,
     /// 128-bit (or `vec_bytes`) working vector type (`<lanes x elem_ty>`).
@@ -210,16 +210,16 @@ struct VecLoopPlan<'a> {
     /// Original `preheader` jump arguments to `header`.
     pre_args: &'a [u32],
     /// Reduction accumulators (0 for pure map/store loops, >= 1 for reduction or store+reduction loops).
-    reductions: GuardedVec<ReductionSpec>,
+    reductions: alloc::vec::Vec<ReductionSpec>,
     /// Unit-stride loads in body order.
-    loads: GuardedVec<UnitStrideMem>,
+    loads: alloc::vec::Vec<UnitStrideMem>,
     /// Unit-stride stores in body order (0 for pure reduction, >= 1 for map/SoA/store+reduction loops).
-    stores: GuardedVec<UnitStrideMem>,
+    stores: alloc::vec::Vec<UnitStrideMem>,
     /// All pure vectorizable body instructions (in topological body order) needed to compute
     /// `elem_val`s / `store_val`s, excluding `loads` and `reductions`.
-    vec_exprs: GuardedVec<u32>,
+    vec_exprs: alloc::vec::Vec<u32>,
     /// Loop-invariant scalar values referenced by `vec_exprs` that must be splatted in `vec_pre`.
-    inv_scalars: GuardedVec<u32>,
+    inv_scalars: alloc::vec::Vec<u32>,
     /// Original `SingleBlock` exit arguments (referencing `header` defs) for direct exit when tail is empty.
     single_exit_args: &'a [u32],
 }
@@ -909,8 +909,8 @@ struct LoopHeader<'a> {
 /// A candidate spans at most two blocks. For each definition record its only
 /// foreign user block, NONE for local uses only, or its own block for multiple
 /// foreign users. Edge arguments are uses in the predecessor.
-fn foreign_users(view: &View<'_>, owners: &[u32]) -> GuardedVec<u32> {
-    let mut users = scratch_filled(view.len(), NONE);
+fn foreign_users(view: &View<'_>, owners: &[u32]) -> alloc::vec::Vec<u32> {
+    let mut users = alloc::vec![NONE; view.len()];
     for inst in 0..view.len() {
         let user = at(owners, inst);
         for_each_use(view, inst, |v| {
@@ -1182,7 +1182,7 @@ pub fn recognize_parallel_call_reductions(
     let owners = super::dce::scratch_owners(&view);
     let preds = crate::cfg::AllPreds::build(&view);
     let users = foreign_users(&view, &owners);
-    let mut uses = scratch_filled(view.len(), 0u8);
+    let mut uses = alloc::vec![0u8; view.len()];
     for h in 1..view.blocks() {
         let Some(candidate) = recognize_header(&view, h, &owners, &users, &preds) else { continue };
         let header = Block(to_u32(h));
@@ -1442,10 +1442,10 @@ fn find_vectorizable_loop<'a, 'id>(
     // still permits every preheader to rescan a very large entry block.
     let mut assume_work = len.saturating_mul(4);
     // Reuse scratch and clear marks only in the candidate blocks.
-    let mut body_uses = scratch_filled(len, 0u8);
-    let mut is_reduction_update = scratch_filled(len, false);
-    let mut needed = scratch_filled(len, false);
-    let mut secondary = scratch_filled(len, false);
+    let mut body_uses = alloc::vec![0u8; len];
+    let mut is_reduction_update = alloc::vec![false; len];
+    let mut needed = alloc::vec![false; len];
+    let mut secondary = alloc::vec![false; len];
     for h in 1..view.blocks() {
         let header = to_u32(h);
         let h_params = view.params(Block(header));
@@ -1796,8 +1796,8 @@ fn find_vectorizable_loop<'a, 'id>(
             && load_count == 1
             && store_count == 0
             && h_params.len() == 2;
-        let mut sec_ptr_ivs: GuardedVec<SecPtrIv> = scratch_vec(0);
-        let mut reductions: GuardedVec<ReductionSpec> = scratch_vec(0);
+        let mut sec_ptr_ivs: alloc::vec::Vec<SecPtrIv> = alloc::vec::Vec::with_capacity(0);
+        let mut reductions: alloc::vec::Vec<ReductionSpec> = alloc::vec::Vec::with_capacity(0);
         // Every accepted accumulator is read once by its update, or twice
         // for select(cond, acc + 1, acc). Count these uses once per loop.
         for i in h_params.clone().chain(body_start..body_end) {
@@ -2035,8 +2035,8 @@ fn find_vectorizable_loop<'a, 'id>(
 
         // Match every load/store address as unit-stride at its own `mem_shift`
         // (counted `base + (row_off + i) * mem_elem_bytes` or pointer-IV `p + const_off`).
-        let mut loads: GuardedVec<UnitStrideMem> = scratch_vec(0);
-        let mut stores: GuardedVec<UnitStrideMem> = scratch_vec(0);
+        let mut loads: alloc::vec::Vec<UnitStrideMem> = alloc::vec::Vec::with_capacity(0);
+        let mut stores: alloc::vec::Vec<UnitStrideMem> = alloc::vec::Vec::with_capacity(0);
         for inst in body_start..body_end {
             let op = view.op(inst);
             if avx2_sum && op != Op::Load && !op.properties().removable {
@@ -2240,7 +2240,7 @@ fn find_vectorizable_loop<'a, 'id>(
             set_at(&mut needed, i, false);
             set_at(&mut secondary, i, false);
         }
-        let mut stack: GuardedVec<u32> = scratch_vec(0);
+        let mut stack: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(0);
         let mut expr_bad = false;
         for red in reductions.iter() {
             match red.input {
@@ -2268,7 +2268,7 @@ fn find_vectorizable_loop<'a, 'id>(
         for st in stores.iter() {
             stack.push(st.stored_value(view));
         }
-        let mut inv_scalars: GuardedVec<u32> = scratch_vec(0);
+        let mut inv_scalars: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(0);
         let mut seen_inv_scalars = Set::with_hasher(FixedState::default());
         for iv in sec_ptr_ivs.iter() {
             set_at(&mut secondary, to_idx(iv.param_inst), true);
@@ -2515,7 +2515,7 @@ fn find_vectorizable_loop<'a, 'id>(
             continue;
         }
 
-        let mut vec_exprs: GuardedVec<u32> = scratch_vec(0);
+        let mut vec_exprs: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(0);
         if body_block != header {
             let h_end = view.block(Block(header)).end - 1;
             for inst in h_params.end..h_end {
@@ -2547,7 +2547,7 @@ fn find_vectorizable_loop<'a, 'id>(
                 }
                 let assumes = pre_assumes.get_or_insert_with(|| {
                     let cfg = alias_cfg.get_or_insert_with(|| CfgAnalysis::build(view));
-                    let mut rels = scratch_vec(0);
+                    let mut rels = alloc::vec::Vec::with_capacity(0);
                     let mut cur = preheader;
                     for _ in 0..64 {
                         if to_idx(cur) >= view.blocks() {
@@ -2667,7 +2667,7 @@ fn find_vectorizable_loop<'a, 'id>(
         }
 
         return Some(VecLoopPlan {
-            assumes: pre_assumes.unwrap_or_else(|| scratch_vec(0)),
+            assumes: pre_assumes.unwrap_or_else(|| alloc::vec::Vec::with_capacity(0)),
             preheader,
             pre_term: pre_term_kind,
             shape,
@@ -3071,7 +3071,7 @@ fn emit_extent_guard(
     bound: u32,
     unroll_step: u64,
     max_elem_shift: u32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> (EmitVal, EmitVal, EmitVal, u32) {
     let iv_init_emit = EmitVal::resolve(val_map, iv_init);
     let bound_emit = if let Some(c) =
@@ -3198,7 +3198,7 @@ fn emit_prefix_scan_loop(
     let scan_loop_blk = to_u32(insert_at + guard_extra + 1);
     let scan_tail_blk = if is_single { to_u32(insert_at + guard_extra + 2) } else { NONE };
 
-    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
+    let mut blk_map: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) });
     }
@@ -3224,8 +3224,8 @@ fn emit_prefix_scan_loop(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -3251,7 +3251,8 @@ fn emit_prefix_scan_loop(
             {
                 let cond_emit = EmitVal::resolve(&val_map, cond);
                 let other_blk_new = at(&blk_map, to_idx(other_blk));
-                let mut other_args_new: GuardedVec<EmitVal> = scratch_vec(other_argc);
+                let mut other_args_new: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(other_argc);
                 for k in 0..other_argc {
                     other_args_new
                         .push(EmitVal::resolve(&val_map, at(view.extra, other_args_start + k)));
@@ -3584,8 +3585,8 @@ fn emit_prefix_scan_loop(
                     let mut tail_args = [EmitVal::New(0); 2];
                     set_at(&mut tail_args, plan.iv_pos, EmitVal::New(tail_iv_val));
                     set_at(&mut tail_args, plan.acc_pos, EmitVal::New(acc_final));
-                    let mut direct_exit_args: GuardedVec<EmitVal> =
-                        scratch_vec(plan.single_exit_args.len());
+                    let mut direct_exit_args: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(plan.single_exit_args.len());
                     for &ea in plan.single_exit_args.iter() {
                         if ea == plan.acc_update_inst {
                             direct_exit_args.push(EmitVal::New(acc_final));
@@ -3797,7 +3798,7 @@ pub fn auto_vectorize_loops_with_width(
                 )
             };
 
-            let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
+            let mut blk_map: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(blocks);
             for b in 0..blocks {
                 blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) });
             }
@@ -3828,7 +3829,7 @@ pub fn auto_vectorize_loops_with_width(
                                  row_idx_off: Option<u32>,
                                  mem_shift: u32,
                                  val_map: &[u32],
-                                 fixups: &mut crate::GuardedVec<ValFixup>|
+                                 fixups: &mut alloc::vec::Vec<ValFixup>|
              -> EmitVal {
                 let b_emit = EmitVal::resolve(val_map, base);
                 if let Some(row_off) = row_idx_off {
@@ -3861,8 +3862,8 @@ pub fn auto_vectorize_loops_with_width(
                 }
             };
 
-            let mut val_map = scratch_filled(len, NONE);
-            let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+            let mut val_map = alloc::vec![NONE; len];
+            let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
             for b in 0..blocks {
                 let b_u32 = to_u32(b);
@@ -3893,7 +3894,8 @@ pub fn auto_vectorize_loops_with_width(
                     {
                         let cond_emit = EmitVal::resolve(&val_map, cond);
                         let other_blk_new = at(&blk_map, to_idx(other_blk));
-                        let mut other_args_new: GuardedVec<EmitVal> = scratch_vec(other_argc);
+                        let mut other_args_new: alloc::vec::Vec<EmitVal> =
+                            alloc::vec::Vec::with_capacity(other_argc);
                         for k in 0..other_argc {
                             other_args_new.push(EmitVal::resolve(
                                 &val_map,
@@ -3941,7 +3943,7 @@ pub fn auto_vectorize_loops_with_width(
                                              shift: u32,
                                              cache: &mut [Option<EmitVal>; 4],
                                              iv0_64_cache: &mut Option<EmitVal>,
-                                             fixups: &mut crate::GuardedVec<ValFixup>|
+                                             fixups: &mut alloc::vec::Vec<ValFixup>|
                      -> EmitVal {
                         if iv_starts_zero {
                             return EmitVal::New(NONE);
@@ -3995,8 +3997,10 @@ pub fn auto_vectorize_loops_with_width(
                     // checks across every non-noalias `(store, load)` and `(store_a, store_b)` pair:
                     //   same-width `(store, load)` with `ld.inst < st.inst`: `(d == 0) | (umin(d, -d) >= len)`
                     //   mixed-width or `(store_a, store_b)` / load-after-store: `(d_ba >= len_a) & (d_ab >= len_b)`
-                    let mut pre_load_eff_bases: GuardedVec<EmitVal> = scratch_vec(0);
-                    let mut pre_store_eff_bases: GuardedVec<EmitVal> = scratch_vec(0);
+                    let mut pre_load_eff_bases: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(0);
+                    let mut pre_store_eff_bases: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(0);
                     let mut iv_init_bytes_by_shift: [Option<EmitVal>; 4] = [None; 4];
                     if !plan.stores.is_empty() {
                         for st in plan.stores.iter() {
@@ -4042,7 +4046,7 @@ pub fn auto_vectorize_loops_with_width(
                                             shift: u32,
                                             cache: &mut [Option<EmitVal>; 4],
                                             rem64_cache: &mut Option<EmitVal>,
-                                            fixups: &mut crate::GuardedVec<ValFixup>|
+                                            fixups: &mut alloc::vec::Vec<ValFixup>|
                          -> EmitVal {
                             let si = to_idx(shift);
                             if let Some(v) = at(cache, si) {
@@ -4132,7 +4136,7 @@ pub fn auto_vectorize_loops_with_width(
                                                add_iv_init: bool,
                                                iv_cache: &mut [Option<EmitVal>; 4],
                                                iv0_64_cache: &mut Option<EmitVal>,
-                                               fixups: &mut crate::GuardedVec<ValFixup>|
+                                               fixups: &mut alloc::vec::Vec<ValFixup>|
                          -> u32 {
                             let eff_data = emit_data_val(func.ops.len(), eff, fixups);
                             let mut addr =
@@ -4169,7 +4173,7 @@ pub fn auto_vectorize_loops_with_width(
                                               add_iv_init: bool,
                                               iv_cache: &mut [Option<EmitVal>; 4],
                                               iv0_64_cache: &mut Option<EmitVal>,
-                                              out_fixups: &mut crate::GuardedVec<ValFixup>|
+                                              out_fixups: &mut alloc::vec::Vec<ValFixup>|
                          -> EmitVal {
                             let mut ptr = eff;
                             if const_off != 0 {
@@ -4657,7 +4661,8 @@ pub fn auto_vectorize_loops_with_width(
                         }
                     }
 
-                    let mut fallback_args: GuardedVec<EmitVal> = scratch_vec(plan.pre_args.len());
+                    let mut fallback_args: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(plan.pre_args.len());
                     for &a in plan.pre_args.iter() {
                         fallback_args.push(EmitVal::resolve(&val_map, a));
                     }
@@ -4740,8 +4745,10 @@ pub fn auto_vectorize_loops_with_width(
                         })?;
                     let mut stream_index =
                         Map::with_capacity_and_hasher(stream_count, FixedState::default());
-                    let mut streams: GuardedVec<PtrStream> = scratch_vec(stream_count);
-                    let mut load_stream_idx: GuardedVec<usize> = scratch_vec(plan.loads.len());
+                    let mut streams: alloc::vec::Vec<PtrStream> =
+                        alloc::vec::Vec::with_capacity(stream_count);
+                    let mut load_stream_idx: alloc::vec::Vec<usize> =
+                        alloc::vec::Vec::with_capacity(plan.loads.len());
                     for (lidx, ld) in plan.loads.iter().enumerate() {
                         let key = (ld.base, ld.row_idx_off, ld.mem_shift);
                         if let Some(&si) = stream_index.get(&key) {
@@ -4789,7 +4796,8 @@ pub fn auto_vectorize_loops_with_width(
                             load_stream_idx.push(si);
                         }
                     }
-                    let mut store_stream_idx: GuardedVec<usize> = scratch_vec(plan.stores.len());
+                    let mut store_stream_idx: alloc::vec::Vec<usize> =
+                        alloc::vec::Vec::with_capacity(plan.stores.len());
                     for (sidx, st) in plan.stores.iter().enumerate() {
                         let key = (st.base, st.row_idx_off, st.mem_shift);
                         if let Some(&si) = stream_index.get(&key) {
@@ -4948,7 +4956,8 @@ pub fn auto_vectorize_loops_with_width(
                             }
                         }
                     };
-                    let mut sec_ptr_ends: GuardedVec<u32> = scratch_vec(plan.sec_ptr_ivs.len());
+                    let mut sec_ptr_ends: alloc::vec::Vec<u32> =
+                        alloc::vec::Vec::with_capacity(plan.sec_ptr_ivs.len());
                     for sec in plan.sec_ptr_ivs.iter() {
                         let si_init = EmitVal::resolve(&val_map, sec.init_val);
                         let se = if streams.first().is_some_and(|s0| {
@@ -4975,7 +4984,8 @@ pub fn auto_vectorize_loops_with_width(
                         sec_ptr_ends.push(se);
                     }
 
-                    let mut red_id_splats: GuardedVec<EmitVal> = scratch_vec(plan.reductions.len());
+                    let mut red_id_splats: alloc::vec::Vec<EmitVal> =
+                        alloc::vec::Vec::with_capacity(plan.reductions.len());
                     for red in plan.reductions.iter() {
                         if matches!(red.input, ReductionInput::OrderedFadd { .. })
                             || (needs_chunk && is_minmax_op(red.op))
@@ -5031,15 +5041,16 @@ pub fn auto_vectorize_loops_with_width(
                         (NONE, NONE)
                     };
                     // Hoist invariant scalar splats and body constant splats once into `vec_pre`!
-                    let mut inv_splat_map: GuardedVec<(u32, u32)> =
-                        scratch_vec(plan.inv_scalars.len());
+                    let mut inv_splat_map: alloc::vec::Vec<(u32, u32)> =
+                        alloc::vec::Vec::with_capacity(plan.inv_scalars.len());
                     for &sv in plan.inv_scalars.iter() {
                         let sv_data = map_data_val(func.ops.len(), &val_map, sv, &mut fixups);
                         let sp =
                             push_inst(&mut func, Op::Splat, Flags::NONE, plan.vec_ty, sv_data, 0);
                         inv_splat_map.push((sv, sp));
                     }
-                    let mut body_const_splats: GuardedVec<(usize, u32)> = scratch_vec(0);
+                    let mut body_const_splats: alloc::vec::Vec<(usize, u32)> =
+                        alloc::vec::Vec::with_capacity(0);
                     for &ei in plan.vec_exprs.iter() {
                         let e = to_idx(ei);
                         if matches!(
@@ -5077,7 +5088,8 @@ pub fn auto_vectorize_loops_with_width(
                         0
                     };
                     let (loop_p0_end, chunk_acc_params, chunk_rem_after) = if needs_chunk {
-                        let mut chunk_init_args: GuardedVec<EmitVal> = scratch_vec(chunk_arg_count);
+                        let mut chunk_init_args: alloc::vec::Vec<EmitVal> =
+                            alloc::vec::Vec::with_capacity(chunk_arg_count);
                         for s in streams.iter() {
                             chunk_init_args.push(s.init_ptr);
                         }
@@ -5091,7 +5103,8 @@ pub fn auto_vectorize_loops_with_width(
                         // --- Emit `vec_chunk` block (overflow-free chunking for widening `CountCond` reductions) ---
                         func.block_starts.push(to_u32(func.ops.len()));
                         func.block_kinds.push(BlockKind::Normal.to_byte());
-                        let mut chunk_ptrs: GuardedVec<u32> = scratch_vec(streams.len());
+                        let mut chunk_ptrs: alloc::vec::Vec<u32> =
+                            alloc::vec::Vec::with_capacity(streams.len());
                         for _ in 0..streams.len() {
                             chunk_ptrs.push(push_inst(
                                 &mut func,
@@ -5104,7 +5117,8 @@ pub fn auto_vectorize_loops_with_width(
                         }
                         let chunk_rem_bytes =
                             push_inst(&mut func, Op::Param, Flags::NONE, Ty::I64, 0, 0);
-                        let mut chunk_accs: GuardedVec<u32> = scratch_vec(plan.reductions.len());
+                        let mut chunk_accs: alloc::vec::Vec<u32> =
+                            alloc::vec::Vec::with_capacity(plan.reductions.len());
                         for red in plan.reductions.iter() {
                             chunk_accs.push(push_inst(
                                 &mut func,
@@ -5136,7 +5150,8 @@ pub fn auto_vectorize_loops_with_width(
                             step_c,
                         );
 
-                        let mut vloop_args: GuardedVec<EmitVal> = scratch_vec(loop_arg_count);
+                        let mut vloop_args: alloc::vec::Vec<EmitVal> =
+                            alloc::vec::Vec::with_capacity(loop_arg_count);
                         for &cp in chunk_ptrs.iter() {
                             vloop_args.push(EmitVal::New(cp));
                         }
@@ -5166,7 +5181,8 @@ pub fn auto_vectorize_loops_with_width(
                         push_jump_emit(&mut func, vec_loop_blk, &vloop_args, &mut fixups);
                         (c_end, chunk_accs, rem_after)
                     } else {
-                        let mut vec_init_args: GuardedVec<EmitVal> = scratch_vec(loop_arg_count);
+                        let mut vec_init_args: alloc::vec::Vec<EmitVal> =
+                            alloc::vec::Vec::with_capacity(loop_arg_count);
                         if use_ptr_iv {
                             for s in streams.iter() {
                                 vec_init_args.push(s.init_ptr);
@@ -5184,13 +5200,14 @@ pub fn auto_vectorize_loops_with_width(
                             }
                         }
                         push_jump_emit(&mut func, vec_loop_blk, &vec_init_args, &mut fixups);
-                        (p0_end, scratch_vec(0), NONE)
+                        (p0_end, alloc::vec::Vec::with_capacity(0), NONE)
                     };
 
                     // --- Emit `vec_loop` block (4x = 64B/iter or 2x = 32B/iter 128-bit SIMD!) ---
                     func.block_starts.push(to_u32(func.ops.len()));
                     func.block_kinds.push(BlockKind::Normal.to_byte());
-                    let mut ptr_params: GuardedVec<u32> = scratch_vec(streams.len());
+                    let mut ptr_params: alloc::vec::Vec<u32> =
+                        alloc::vec::Vec::with_capacity(streams.len());
                     let iv_v = if use_ptr_iv {
                         for _ in 0..streams.len() {
                             ptr_params.push(push_inst(
@@ -5210,7 +5227,8 @@ pub fn auto_vectorize_loops_with_width(
                         };
                         push_inst(&mut func, Op::Param, Flags::NONE, iv_ty, 0, 0)
                     };
-                    let mut vacc_params: GuardedVec<[u32; 4]> = scratch_vec(plan.reductions.len());
+                    let mut vacc_params: alloc::vec::Vec<[u32; 4]> =
+                        alloc::vec::Vec::with_capacity(plan.reductions.len());
                     for red in plan.reductions.iter() {
                         let mut row = [NONE; 4];
                         if matches!(red.input, ReductionInput::OrderedFadd { .. }) {
@@ -5233,9 +5251,10 @@ pub fn auto_vectorize_loops_with_width(
 
                     // Emit contiguous adjacent vector loads directly off running pointers (each stream using
                     // its own `mem_vec_ty` and byte stride `lanes << mem_shift`).
-                    let mut vmaps: GuardedVec<GuardedVec<u32>> = scratch_vec(unroll);
+                    let mut vmaps: alloc::vec::Vec<alloc::vec::Vec<u32>> =
+                        alloc::vec::Vec::with_capacity(unroll);
                     for _ in 0..unroll {
-                        vmaps.push(scratch_filled(len, NONE));
+                        vmaps.push(alloc::vec![NONE; len]);
                     }
                     for &(sv, sp) in inv_splat_map.iter() {
                         for vm in vmaps.iter_mut() {
@@ -5247,7 +5266,7 @@ pub fn auto_vectorize_loops_with_width(
                             set_at(vm, e, sp);
                         }
                     }
-                    let mut ptr_nexts = scratch_filled(streams.len(), NONE);
+                    let mut ptr_nexts = alloc::vec![NONE; streams.len()];
                     for (lidx, ld) in plan.loads.iter().enumerate() {
                         let si = at(&load_stream_idx, lidx);
                         let vptr = at(&ptr_params, si);
@@ -5589,14 +5608,16 @@ pub fn auto_vectorize_loops_with_width(
                     }
 
                     // Update `unroll` independent vector accumulators and test `p0_next != loop_p0_end`!
-                    let mut vec_back_args: GuardedVec<u32> = scratch_vec(loop_arg_count);
+                    let mut vec_back_args: alloc::vec::Vec<u32> =
+                        alloc::vec::Vec::with_capacity(loop_arg_count);
                     let red_arg_count = vector_arg_count(
                         pre_term_inst,
                         if needs_chunk { streams.len() } else { 0 },
                         plan.reductions.len(),
                         unroll,
                     )?;
-                    let mut vec_red_args: GuardedVec<u32> = scratch_vec(red_arg_count);
+                    let mut vec_red_args: alloc::vec::Vec<u32> =
+                        alloc::vec::Vec::with_capacity(red_arg_count);
                     let iv_v_next = if use_ptr_iv {
                         for &pn in ptr_nexts.iter() {
                             vec_back_args.push(pn);
@@ -5782,8 +5803,8 @@ pub fn auto_vectorize_loops_with_width(
                     // --- Emit `vec_reduce` block (tree-reduces all accumulators; uses `vec_end` from `vec_pre`!) ---
                     func.block_starts.push(to_u32(func.ops.len()));
                     func.block_kinds.push(BlockKind::Normal.to_byte());
-                    let mut done_ptr_params: GuardedVec<u32> =
-                        scratch_vec(if needs_chunk { streams.len() } else { 0 });
+                    let mut done_ptr_params: alloc::vec::Vec<u32> =
+                        alloc::vec::Vec::with_capacity(if needs_chunk { streams.len() } else { 0 });
                     if needs_chunk {
                         for _ in 0..streams.len() {
                             done_ptr_params.push(push_inst(
@@ -5796,8 +5817,8 @@ pub fn auto_vectorize_loops_with_width(
                             ));
                         }
                     }
-                    let mut done_acc_params: GuardedVec<[u32; 4]> =
-                        scratch_vec(plan.reductions.len());
+                    let mut done_acc_params: alloc::vec::Vec<[u32; 4]> =
+                        alloc::vec::Vec::with_capacity(plan.reductions.len());
                     for red in plan.reductions.iter() {
                         let mut row = [NONE; 4];
                         if matches!(red.input, ReductionInput::OrderedFadd { .. }) {
@@ -5817,7 +5838,8 @@ pub fn auto_vectorize_loops_with_width(
                         }
                         done_acc_params.push(row);
                     }
-                    let mut red_scalar_vals: GuardedVec<u32> = scratch_vec(plan.reductions.len());
+                    let mut red_scalar_vals: alloc::vec::Vec<u32> =
+                        alloc::vec::Vec::with_capacity(plan.reductions.len());
                     for (ridx, red) in plan.reductions.iter().enumerate() {
                         let [d0, d1, d2, d3] =
                             done_acc_params.get(ridx).copied().unwrap_or([NONE; 4]);
@@ -5962,7 +5984,7 @@ pub fn auto_vectorize_loops_with_width(
                         for (red, &acc) in plan.reductions.iter().zip(accs.iter()) {
                             by_update.insert(red.update_inst, acc);
                         }
-                        let mut args = scratch_vec(plan.single_exit_args.len());
+                        let mut args = alloc::vec::Vec::with_capacity(plan.single_exit_args.len());
                         for &ea in plan.single_exit_args.iter() {
                             args.push(if let Some(&acc) = by_update.get(&ea) {
                                 EmitVal::New(acc)
@@ -5974,7 +5996,7 @@ pub fn auto_vectorize_loops_with_width(
                     };
                     let build_tail_args = |accs: &[u32]| {
                         // Every non-IV parameter has an indexed carry in the plan.
-                        let mut targs = scratch_filled(plan.pre_args.len(), EmitVal::New(vec_end));
+                        let mut targs = alloc::vec![EmitVal::New(vec_end); plan.pre_args.len()];
                         for (sec, &end) in plan.sec_ptr_ivs.iter().zip(sec_ptr_ends.iter()) {
                             set_at(&mut targs, to_idx(sec.param_pos), EmitVal::New(end));
                         }
@@ -5987,7 +6009,8 @@ pub fn auto_vectorize_loops_with_width(
                     if needs_chunk {
                         let k_z64 = push_iconst(&mut func, Ty::I64, 0);
                         let more_chunks = push_icmp(&mut func, IntCond::Ne, chunk_rem_after, k_z64);
-                        let mut chunk_back_args: GuardedVec<EmitVal> = scratch_vec(chunk_arg_count);
+                        let mut chunk_back_args: alloc::vec::Vec<EmitVal> =
+                            alloc::vec::Vec::with_capacity(chunk_arg_count);
                         for &dp in done_ptr_params.iter() {
                             chunk_back_args.push(EmitVal::New(dp));
                         }
@@ -5996,8 +6019,8 @@ pub fn auto_vectorize_loops_with_width(
                             chunk_back_args.push(EmitVal::New(rs));
                         }
                         if is_single {
-                            let mut red_emit: GuardedVec<EmitVal> =
-                                scratch_vec(red_scalar_vals.len());
+                            let mut red_emit: alloc::vec::Vec<EmitVal> =
+                                alloc::vec::Vec::with_capacity(red_scalar_vals.len());
                             for &rs in red_scalar_vals.iter() {
                                 red_emit.push(EmitVal::New(rs));
                             }
@@ -6013,8 +6036,8 @@ pub fn auto_vectorize_loops_with_width(
                             // --- Emit `vec_tail` block for `SingleBlock` chunked reductions ---
                             func.block_starts.push(to_u32(func.ops.len()));
                             func.block_kinds.push(BlockKind::Normal.to_byte());
-                            let mut final_accs: GuardedVec<u32> =
-                                scratch_vec(plan.reductions.len());
+                            let mut final_accs: alloc::vec::Vec<u32> =
+                                alloc::vec::Vec::with_capacity(plan.reductions.len());
                             for red in plan.reductions.iter() {
                                 final_accs.push(push_inst(
                                     &mut func,
@@ -6266,9 +6289,9 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
         iv_init: u32,
         bound: u32,
         pre_args: &'a [u32],
-        reductions: GuardedVec<ReductionSpec>,
-        div_sites: GuardedVec<DivSite>,
-        body_insts: GuardedVec<(u32, LaneExpr)>,
+        reductions: alloc::vec::Vec<ReductionSpec>,
+        div_sites: alloc::vec::Vec<DivSite>,
+        body_insts: alloc::vec::Vec<(u32, LaneExpr)>,
     }
 
     const U32_FAST_MAX: u64 = 1u64 << 30;
@@ -6277,9 +6300,9 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
             let mut vi: Option<ValueInfo<'_>> = None;
             let mut found: Option<IvDivPlan<'_>> = None;
             // Each accepted body has exactly one predecessor and is visited once.
-            let mut is_red_upd = scratch_filled(len, false);
-            let mut is_div_umulhi = scratch_filled(len, false);
-            let mut is_div_lshr = scratch_filled(len, false);
+            let mut is_red_upd = alloc::vec![false; len];
+            let mut is_div_umulhi = alloc::vec![false; len];
+            let mut is_div_lshr = alloc::vec![false; len];
             for h in 1..blocks {
                 let header = to_u32(h);
                 if view.block_kind(Block(header)) != BlockKind::Normal {
@@ -6383,7 +6406,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 }
 
                 // Match reductions (`Add`/`Xor`/`Or`/`And` on `I64`).
-                let mut reductions: GuardedVec<ReductionSpec> = scratch_vec(0);
+                let mut reductions: alloc::vec::Vec<ReductionSpec> =
+                    alloc::vec::Vec::with_capacity(0);
                 let mut bad = false;
                 for pos in 0..h_params.len() {
                     if pos == iv_pos {
@@ -6438,7 +6462,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 }
 
                 // Match `lshr(umulhi(iv, magic64), sh64)` division sites and validate all other body ops are `<2 x i64>`-vectorizable!
-                let mut div_sites: GuardedVec<DivSite> = scratch_vec(0);
+                let mut div_sites: alloc::vec::Vec<DivSite> = alloc::vec::Vec::with_capacity(0);
                 for inst in body_start..body_end {
                     if view.op(inst) == Op::Lshr && Ty(at(view.tys, inst)) == Ty::I64 {
                         let idx = to_idx(at(view.data, inst));
@@ -6478,7 +6502,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 }
 
                 let iv_next_idx = to_idx(iv_next_inst);
-                let mut body_insts: GuardedVec<(u32, LaneExpr)> = scratch_vec(0);
+                let mut body_insts: alloc::vec::Vec<(u32, LaneExpr)> =
+                    alloc::vec::Vec::with_capacity(0);
                 for inst in body_start..body_end {
                     if inst == iv_next_idx || at(&is_red_upd, inst) || at(&is_div_umulhi, inst) {
                         continue;
@@ -6584,8 +6609,10 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                     // Track `[lo, hi]` value bounds for `iv in 0..=U32_FAST_MAX`, plus exact multiples
                     // `Some((d, k))` meaning `val == k * (iv / d)` so `Sub(iv, k * (iv / d))` with `k <= d`
                     // is proven non-negative (`>= 0`) without borrowing!
-                    let mut bounds: GuardedVec<Option<(u64, u64)>> = scratch_vec(len);
-                    let mut q_mul: GuardedVec<Option<(u64, u64)>> = scratch_vec(len);
+                    let mut bounds: alloc::vec::Vec<Option<(u64, u64)>> =
+                        alloc::vec::Vec::with_capacity(len);
+                    let mut q_mul: alloc::vec::Vec<Option<(u64, u64)>> =
+                        alloc::vec::Vec::with_capacity(len);
                     for _ in 0..len {
                         bounds.push(None);
                         q_mul.push(None);
@@ -6799,7 +6826,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
     let vloop_blk = to_u32(insert_at + 1);
     let vred_blk = to_u32(insert_at + 2);
 
-    let mut blk_map: GuardedVec<u32> = scratch_vec(blocks);
+    let mut blk_map: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(blocks);
     for b in 0..blocks {
         blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) });
     }
@@ -6816,8 +6843,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     for b in 0..blocks {
         let b_u32 = to_u32(b);
         func.block_starts.push(to_u32(func.ops.len()));
@@ -6865,7 +6892,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
             let g0 = push_bin(&mut func, Op::And, Flags::NONE, Ty::I1, has_rem, fits_u32);
             let go_vec = push_bin(&mut func, Op::And, Flags::NONE, Ty::I1, g0, enough);
 
-            let mut fb_args: GuardedVec<EmitVal> = scratch_vec(plan.pre_args.len());
+            let mut fb_args: alloc::vec::Vec<EmitVal> =
+                alloc::vec::Vec::with_capacity(plan.pre_args.len());
             for &a in plan.pre_args.iter() {
                 fb_args.push(EmitVal::resolve(&val_map, a));
             }
@@ -6936,7 +6964,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                     div_splats.insert(ds.lshr_inst, (vm, vs));
                 }
 
-                let mut inv_splats: GuardedVec<(u32, u32)> = scratch_vec(0);
+                let mut inv_splats: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
                 for &(bi, _) in plan.body_insts.iter() {
                     if div_splats.contains_key(&bi) {
                         continue;
@@ -6961,7 +6989,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                     });
                 }
 
-                let mut vinit_args: GuardedVec<EmitVal> = scratch_vec(div_arg_count);
+                let mut vinit_args: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(div_arg_count);
                 vinit_args.push(iv_init_emit);
                 vinit_args.push(EmitVal::New(vi0_init));
                 let id_c = push_iconst(&mut func, Ty::I64, 0);
@@ -6978,10 +7007,11 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 func.block_kinds.push(BlockKind::Normal.to_byte());
                 let iv_v = push_inst(&mut func, Op::Param, Flags::NONE, Ty::I64, 0, 0);
                 let vi0 = push_inst(&mut func, Op::Param, Flags::NONE, vec32_ty, 0, 0);
-                let mut accs = scratch_filled(plan.reductions.len(), [NONE; DIV_UNROLL]);
+                let mut accs = alloc::vec![[NONE; DIV_UNROLL]; plan.reductions.len()];
                 emit_div_params(&mut func, vec_ty, accs.as_mut_slice());
 
-                let mut body_const_splats: GuardedVec<(usize, u32)> = scratch_vec(0);
+                let mut body_const_splats: alloc::vec::Vec<(usize, u32)> =
+                    alloc::vec::Vec::with_capacity(0);
                 for &(bi, _) in plan.body_insts.iter() {
                     let b_idx = to_idx(bi);
                     if let Some(cval) = ZeroIndex.const_u64(&view, b_idx) {
@@ -6991,7 +7021,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                     }
                 }
 
-                let mut vmap = scratch_filled(len, NONE);
+                let mut vmap = alloc::vec![NONE; len];
                 let mut cur_vi = vi0;
                 for u in 0..DIV_UNROLL {
                     let vi_u = if u == 0 {
@@ -7063,7 +7093,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
 
                 let iv_next = push_bin(&mut func, Op::Add, Flags::NONE, Ty::I64, iv_v, k_step);
                 let vi0_next = push_bin(&mut func, Op::Add, Flags::NONE, vec32_ty, cur_vi, v_off4);
-                let mut vback_args: GuardedVec<u32> = scratch_vec(div_arg_count);
+                let mut vback_args: alloc::vec::Vec<u32> =
+                    alloc::vec::Vec::with_capacity(div_arg_count);
                 vback_args.push(iv_next);
                 vback_args.push(vi0_next);
                 for row in accs.iter() {
@@ -7079,7 +7110,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 func.block_kinds.push(BlockKind::Normal.to_byte());
                 let iv_done = push_inst(&mut func, Op::Param, Flags::NONE, Ty::I64, 0, 0);
                 let _vi_done = push_inst(&mut func, Op::Param, Flags::NONE, vec32_ty, 0, 0);
-                let mut red_scalars: GuardedVec<u32> = scratch_vec(plan.reductions.len());
+                let mut red_scalars: alloc::vec::Vec<u32> =
+                    alloc::vec::Vec::with_capacity(plan.reductions.len());
                 // All block parameters must precede the first reduction.
                 emit_div_params(&mut func, vec_ty, accs.as_mut_slice());
                 for (red, &[d0, d1, d2, d3]) in plan.reductions.iter().zip(accs.iter()) {
@@ -7097,7 +7129,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                         &mut fixups,
                     ));
                 }
-                let mut tail_args = scratch_filled(plan.pre_args.len(), EmitVal::New(iv_done));
+                let mut tail_args = alloc::vec![EmitVal::New(iv_done); plan.pre_args.len()];
                 for (red, &acc) in plan.reductions.iter().zip(red_scalars.iter()) {
                     set_at(&mut tail_args, to_idx(red.param_pos), EmitVal::New(acc));
                 }
@@ -7150,7 +7182,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                     div_splats.insert(ds.lshr_inst, (vm, vs));
                 }
                 // Hoist any constant shifts / loop-invariant scalars used by `body_insts`.
-                let mut inv_splats: GuardedVec<(u32, u32)> = scratch_vec(0);
+                let mut inv_splats: alloc::vec::Vec<(u32, u32)> = alloc::vec::Vec::with_capacity(0);
                 for &(bi, _) in plan.body_insts.iter() {
                     if div_splats.contains_key(&bi) {
                         continue;
@@ -7171,7 +7203,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                     });
                 }
 
-                let mut vinit_args: GuardedVec<EmitVal> = scratch_vec(div_arg_count);
+                let mut vinit_args: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(div_arg_count);
                 vinit_args.push(iv_init_emit);
                 vinit_args.push(EmitVal::New(vi0_init));
                 for red in plan.reductions.iter() {
@@ -7192,11 +7225,12 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 func.block_kinds.push(BlockKind::Normal.to_byte());
                 let iv_v = push_inst(&mut func, Op::Param, Flags::NONE, Ty::I64, 0, 0);
                 let vi0 = push_inst(&mut func, Op::Param, Flags::NONE, vec_ty, 0, 0);
-                let mut accs = scratch_filled(plan.reductions.len(), [NONE; DIV_UNROLL]);
+                let mut accs = alloc::vec![[NONE; DIV_UNROLL]; plan.reductions.len()];
                 emit_div_params(&mut func, vec_ty, accs.as_mut_slice());
 
                 // Hoist any loop-body constants once at the top of `vloop` (constant splat).
-                let mut body_const_splats: GuardedVec<(usize, u32)> = scratch_vec(0);
+                let mut body_const_splats: alloc::vec::Vec<(usize, u32)> =
+                    alloc::vec::Vec::with_capacity(0);
                 for &(bi, _) in plan.body_insts.iter() {
                     let b_idx = to_idx(bi);
                     if matches!(view.op(b_idx), Op::Iconst | Op::IconstWide) {
@@ -7215,7 +7249,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
 
                 // Interleave lane-by-lane (`u = 0..4`) chaining `vi_{u+1} = vi_u + v_off2` so peak
                 // live vector register count stays at ~10 (ZERO stack spills on AArch64!).
-                let mut vmap = scratch_filled(len, NONE);
+                let mut vmap = alloc::vec![NONE; len];
                 let mut cur_vi = vi0;
                 for u in 0..DIV_UNROLL {
                     let vi_u = if u == 0 {
@@ -7285,7 +7319,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
 
                 let iv_next = push_bin(&mut func, Op::Add, Flags::NONE, Ty::I64, iv_v, k_step);
                 let vi0_next = push_bin(&mut func, Op::Add, Flags::NONE, vec_ty, cur_vi, v_off2);
-                let mut vback_args: GuardedVec<u32> = scratch_vec(div_arg_count);
+                let mut vback_args: alloc::vec::Vec<u32> =
+                    alloc::vec::Vec::with_capacity(div_arg_count);
                 vback_args.push(iv_next);
                 vback_args.push(vi0_next);
                 for row in accs.iter() {
@@ -7301,7 +7336,8 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                 func.block_kinds.push(BlockKind::Normal.to_byte());
                 let iv_done = push_inst(&mut func, Op::Param, Flags::NONE, Ty::I64, 0, 0);
                 let _vi_done = push_inst(&mut func, Op::Param, Flags::NONE, vec_ty, 0, 0);
-                let mut red_scalars: GuardedVec<u32> = scratch_vec(plan.reductions.len());
+                let mut red_scalars: alloc::vec::Vec<u32> =
+                    alloc::vec::Vec::with_capacity(plan.reductions.len());
                 // All block parameters must precede the first reduction.
                 emit_div_params(&mut func, vec_ty, accs.as_mut_slice());
                 for (red, &[d0, d1, d2, d3]) in plan.reductions.iter().zip(accs.iter()) {
@@ -7323,7 +7359,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
                         &mut fixups,
                     ));
                 }
-                let mut tail_args = scratch_filled(plan.pre_args.len(), EmitVal::New(iv_done));
+                let mut tail_args = alloc::vec![EmitVal::New(iv_done); plan.pre_args.len()];
                 for (red, &acc) in plan.reductions.iter().zip(red_scalars.iter()) {
                     set_at(&mut tail_args, to_idx(red.param_pos), EmitVal::New(acc));
                 }
@@ -7353,7 +7389,7 @@ pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, Simplif
 mod tests {
     use super::{
         VectorizeOutput, auto_vectorize_loops, auto_vectorize_loops_with_width, elem_shift_of,
-        match_ptr_iv_addr, match_unit_stride_addr, scratch_filled, supported_elem, to_idx, to_u32,
+        match_ptr_iv_addr, match_unit_stride_addr, supported_elem, to_idx, to_u32,
         vectorize_iv_div_loops,
     };
     use crate::Scalar;
@@ -7392,7 +7428,7 @@ mod tests {
         b.ret(&[good]);
         let func = must_ok(b.finish_checked());
         let view = func.view();
-        let blocks = scratch_filled(view.len(), 0u32);
+        let blocks = alloc::vec![0u32; view.len()];
         let address = |p| match_unit_stride_addr(&view, p, 0, i.0, 2, |_| false, &blocks);
         assert_eq!(address(bad.0), None);
         assert_eq!(address(good.0), Some((ptr.0, 0, None)));
@@ -7667,7 +7703,7 @@ mod tests {
         b.ret(&[good]);
         let func = must_ok(b.finish_checked());
         let view = func.view();
-        let blocks = scratch_filled(view.len(), 0u32);
+        let blocks = alloc::vec![0u32; view.len()];
         let address =
             |p, delta| match_unit_stride_addr(&view, p, delta, i.0, 3, |_| false, &blocks);
         assert_eq!(address(good.0, -1), Some((ptr.0, 2, None)));

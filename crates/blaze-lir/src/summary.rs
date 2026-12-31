@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use crate::{
     Block, Flags, Op, Ty, View,
     func::{FnAttrs, Inline, RefId, RefKind},
-    guard_vec, index,
+    index,
     op::{Field, Layout, WalkError, Word, walk},
     simplify::SimplifyError,
 };
@@ -185,11 +185,11 @@ fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "summary dependencies", cause.into()))?;
-        let mut dep = guard_vec(buffer);
+        let mut dep = buffer;
         dep.resize(len, 0u64);
         dep
     } else {
-        guard_vec(Vec::new())
+        Vec::new()
     };
 
     let mut ptr_candidate = 0u64;
@@ -210,7 +210,7 @@ fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
             }
         })
         .map_err(|cause| SimplifyError::allocation(0, "pointer origins", cause.into()))?;
-        let mut v = guard_vec(buffer);
+        let mut v = buffer;
         v.resize(len, 0u64);
         for i in 0..tracked_params {
             let p = entry_params.start + i;
@@ -223,7 +223,7 @@ fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
         }
         v
     } else {
-        guard_vec(Vec::new())
+        Vec::new()
     };
 
     let mut const_param_mask = 0u64;
@@ -556,7 +556,7 @@ fn is_acyclic_kahn(view: View<'_>, block_count: u32) -> Result<bool, SimplifyErr
         }
     })
     .map_err(|cause| SimplifyError::allocation(0, "cycle incoming counts", cause.into()))?;
-    let mut incoming = guard_vec(buffer);
+    let mut incoming = buffer;
     incoming.resize(blocks, 0usize);
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid successor or edge count" };
     for b in 0..block_count {
@@ -577,7 +577,7 @@ fn is_acyclic_kahn(view: View<'_>, block_count: u32) -> Result<bool, SimplifyErr
         }
     })
     .map_err(|cause| SimplifyError::allocation(0, "cycle ready queue", cause.into()))?;
-    let mut ready = guard_vec(buffer);
+    let mut ready = buffer;
     for (b, &count) in (0..block_count).zip(incoming.iter()) {
         if count == 0 {
             ready.push(b);

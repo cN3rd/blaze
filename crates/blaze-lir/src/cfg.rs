@@ -8,7 +8,7 @@
 use alloc::vec::Vec;
 
 use crate::{
-    Block, GuardedVec, Ty, View,
+    Block, Ty, View,
     func::NONE,
     op::{Field, Layout, Word, walk},
 };
@@ -291,10 +291,10 @@ pub(crate) fn build_csr<T, V: AsMut<[T]>>(
 fn block_csr(
     blocks: usize,
     visit: impl FnMut(&mut dyn FnMut(usize, u32)),
-) -> (GuardedVec<u32>, GuardedVec<u32>) {
-    let mut offsets = crate::guard_filled(blocks.saturating_add(1), 0u32);
-    let mut data = crate::scratch_vec(0);
-    if !build_csr(&mut offsets, &mut *data, |v, n| v.resize(n, NONE), visit) {
+) -> (alloc::vec::Vec<u32>, alloc::vec::Vec<u32>) {
+    let mut offsets = alloc::vec![0u32; blocks.saturating_add(1)];
+    let mut data = alloc::vec::Vec::with_capacity(0);
+    if !build_csr(&mut offsets, &mut data, |v, n| v.resize(n, NONE), visit) {
         // Valid CSR offsets always include the initial zero, even for an empty graph.
         offsets.clear();
     }
@@ -314,10 +314,10 @@ fn distinct_edges(
     blocks: usize,
     order: EdgeOrder,
     mut successors: impl FnMut(u32, &mut dyn FnMut(u32)),
-) -> (GuardedVec<u32>, GuardedVec<u32>) {
+) -> (alloc::vec::Vec<u32>, alloc::vec::Vec<u32>) {
     let nodes =
         if matches!(order, EdgeOrder::ReverseWithExit) { blocks.saturating_add(1) } else { blocks };
-    let mut last_seen = crate::guard_filled(blocks, NONE);
+    let mut last_seen = alloc::vec![NONE; blocks];
     block_csr(nodes, |emit| {
         last_seen.fill(NONE);
         for b in 0..blocks {
@@ -370,14 +370,14 @@ impl AllPreds {
                 }
             }
         });
-        Self { offsets: offsets.into_inner(), data: data.into_inner() }
+        Self { offsets: offsets, data: data }
     }
 
     pub(crate) fn build(view: &View<'_>) -> Self {
         let (offsets, data) = distinct_edges(view.blocks(), EdgeOrder::Reverse, |b, emit| {
             for_each_succ(view, b, emit)
         });
-        Self { offsets: offsets.into_inner(), data: data.into_inner() }
+        Self { offsets: offsets, data: data }
     }
 }
 
@@ -439,19 +439,19 @@ impl CfgAnalysis {
     }
 
     fn unsettled() -> Self {
-        let succ_off = crate::guard_filled(1, 0);
-        let pred_off = crate::guard_filled(1, 0);
-        let dom_child_off = crate::guard_filled(1, 0);
+        let succ_off = alloc::vec![0; 1];
+        let pred_off = alloc::vec![0; 1];
+        let dom_child_off = alloc::vec![0; 1];
         Self {
             blocks: 0,
             rpo: Vec::new(),
             dom_slab: alloc::vec::Vec::new(),
-            succ_off: succ_off.into_inner(),
+            succ_off: succ_off,
             succ_data: alloc::vec::Vec::new(),
-            pred_off: pred_off.into_inner(),
+            pred_off: pred_off,
             pred_data: alloc::vec::Vec::new(),
             idom: alloc::vec::Vec::new(),
-            dom_child_off: dom_child_off.into_inner(),
+            dom_child_off: dom_child_off,
             dom_child_data: alloc::vec::Vec::new(),
             dom_settled: false,
         }
@@ -509,8 +509,8 @@ impl CfgAnalysis {
             return Self::finish_from_succ_csr(
                 0,
                 0,
-                crate::guard_filled(1, 0),
-                crate::scratch_vec(0),
+                alloc::vec![0; 1],
+                alloc::vec::Vec::with_capacity(0),
             );
         }
         let total_nodes = orig_blocks.saturating_add(1);
@@ -531,8 +531,8 @@ impl CfgAnalysis {
     fn finish_from_succ_csr(
         blocks: usize,
         root: u32,
-        succ_off: GuardedVec<u32>,
-        succ_data: GuardedVec<u32>,
+        succ_off: alloc::vec::Vec<u32>,
+        succ_data: alloc::vec::Vec<u32>,
     ) -> Self {
         match Self::try_finish(blocks, root, succ_off, succ_data) {
             Some(graph) => graph,
@@ -543,14 +543,14 @@ impl CfgAnalysis {
     fn try_finish(
         blocks: usize,
         root: u32,
-        succ_off: GuardedVec<u32>,
-        succ_data: GuardedVec<u32>,
+        succ_off: alloc::vec::Vec<u32>,
+        succ_data: alloc::vec::Vec<u32>,
     ) -> Option<Self> {
         succ_off.first()?;
         let root_ix = u32_ix(root);
 
         // Borrow the output slab until the dominator tree is resolved.
-        let mut dom_slab = crate::guard_filled(blocks.checked_mul(4)?, NONE);
+        let mut dom_slab = alloc::vec![NONE; blocks.checked_mul(4)?];
         let (vertex, rest) = dom_slab.split_at_mut(blocks);
         let (parent, rest) = rest.split_at_mut(blocks);
         let (bucket, path) = rest.split_at_mut(blocks);
@@ -602,7 +602,7 @@ impl CfgAnalysis {
         pred_off.first()?;
         // Simple Lengauer-Tarjan, O((V + E) log V). Only semi uses DFS
         // ranks. All forest, bucket and predecessor links are block IDs.
-        let mut idom = crate::guard_filled(blocks, NONE);
+        let mut idom = alloc::vec![NONE; blocks];
         if !rpo.is_empty() {
             *idom.get_mut(root_ix)? = root;
         }
@@ -698,21 +698,21 @@ impl CfgAnalysis {
         Some(Self {
             blocks,
             rpo,
-            dom_slab: dom_slab.into_inner(),
-            succ_off: succ_off.into_inner(),
-            succ_data: succ_data.into_inner(),
-            pred_off: pred_off.into_inner(),
-            pred_data: pred_data.into_inner(),
-            idom: idom.into_inner(),
-            dom_child_off: dom_child_off.into_inner(),
-            dom_child_data: dom_child_data.into_inner(),
+            dom_slab: dom_slab,
+            succ_off: succ_off,
+            succ_data: succ_data,
+            pred_off: pred_off,
+            pred_data: pred_data,
+            idom: idom,
+            dom_child_off: dom_child_off,
+            dom_child_data: dom_child_data,
             dom_settled: true,
         })
     }
 
     /// Computes loop headers, irreducibility flags, and per-block loop nesting depth in `alloc`.
     pub fn loops(&self) -> LoopAnalysis {
-        let mut flags = crate::guard_filled(self.blocks, 0u8);
+        let mut flags = alloc::vec![0u8; self.blocks];
         let mut depth = Vec::new();
         depth.resize(self.blocks, 0u32);
 
@@ -841,7 +841,7 @@ impl CfgAnalysis {
             }
         }
 
-        LoopAnalysis { flags: flags.into_inner(), depth }
+        LoopAnalysis { flags: flags, depth }
     }
 }
 
@@ -1105,8 +1105,8 @@ mod tests {
 
         b.begin(entry);
         let x = b.param(Ty::I64);
-        let mut cases: crate::GuardedVec<(u128, (Block, &[crate::Value]))> =
-            crate::scratch_vec(256);
+        let mut cases: alloc::vec::Vec<(u128, (Block, &[crate::Value]))> =
+            alloc::vec::Vec::with_capacity(256);
         for c in 0u128..256u128 {
             let tgt = if c % 2 == 0 { even } else { odd };
             cases.push((c, (tgt, &[])));

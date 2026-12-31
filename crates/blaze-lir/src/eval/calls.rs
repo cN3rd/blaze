@@ -48,7 +48,7 @@ pub(super) const MAX_DEPTH: usize = 64;
 pub(super) struct Frame<'a> {
     body: BodyId,
     view: View<'a>,
-    values: crate::GuardedVec<Option<Val>>,
+    values: alloc::vec::Vec<Option<Val>>,
     /// The id of its slot 0 in the run's memory.
     base: u32,
     /// The `call` instruction it waits at; the run goes on at the next.
@@ -141,27 +141,19 @@ pub fn run_calls_in(
             what: "stack slots beyond the evaluator's capacity",
         });
     };
-    let frames = crate::guard_vec(alloc::vec::Vec::new());
-    let tuples = crate::guard_vec(alloc::vec::Vec::new());
-    let mut verified = crate::guard_vec(alloc::vec::Vec::new());
-    verified.try_reserve_exact(1).map_err(|cause| EvalError::Allocation {
-        inst: 0,
-        op: view.op(0),
-        cause,
-    })?;
+    let frames = alloc::vec::Vec::new();
+    let tuples = alloc::vec::Vec::new();
+    let mut verified = alloc::vec::Vec::new();
+    verified.reserve_exact(1);
     verified.push((root, proof));
     let mut run = Run { view, values, memory, base, tuples, body: root, verified, frames, bodies };
     run.go(Block(0), fuel)
 }
 
 /// A body's values, none set. Its stack slots are opened in the run's memory.
-fn fresh(view: View<'_>) -> Result<crate::GuardedVec<Option<Val>>, EvalError> {
-    let mut values = crate::guard_vec(alloc::vec::Vec::new());
-    values.try_reserve_exact(view.len()).map_err(|cause| EvalError::Allocation {
-        inst: 0,
-        op: view.op(0),
-        cause,
-    })?;
+fn fresh(view: View<'_>) -> Result<alloc::vec::Vec<Option<Val>>, EvalError> {
+    let mut values = alloc::vec::Vec::new();
+    values.reserve_exact(view.len());
     values.resize(view.len(), None);
     Ok(values)
 }
@@ -183,11 +175,7 @@ impl<'a> Run<'a> {
             Err(at) => {
                 let proof = crate::verify_in(view)
                     .map_err(|error| EvalError::InvalidBody { body, error })?;
-                self.verified.try_reserve(1).map_err(|cause| EvalError::Allocation {
-                    inst,
-                    op: self.view.op(inst),
-                    cause,
-                })?;
+                self.verified.reserve(1);
                 {
                     self.verified.insert(at, (body, proof));
                 }
@@ -263,7 +251,7 @@ impl<'a> Run<'a> {
                 .ok_or_else(|| self.refuse(inst, "a parameter outside its frame"))? =
                 Some(self.get(inst, value)?);
         }
-        self.frames.try_reserve(1).map_err(|cause| EvalError::Allocation { inst, op, cause })?;
+        self.frames.reserve(1);
         let Some(base) = self.memory.open(view) else {
             return Err(EvalError::Unsupported {
                 inst,
@@ -299,11 +287,7 @@ impl<'a> Run<'a> {
         let Ok(len) = u32::try_from(members.len()) else {
             return Err(self.refuse(inst, "a tuple length beyond u32"));
         };
-        self.tuples.try_reserve(members.len()).map_err(|cause| EvalError::Allocation {
-            inst,
-            op: self.view.op(inst),
-            cause,
-        })?;
+        self.tuples.reserve(members.len());
         self.tuples.extend_from_slice(members);
         Ok(Val::Tuple { at, len })
     }
@@ -317,7 +301,7 @@ impl<'a> Run<'a> {
         self.memory.close(self.base);
         self.body = body;
         self.view = view;
-        core::mem::replace(&mut self.values, values).free();
+        drop(core::mem::replace(&mut self.values, values));
         self.base = base;
         let op = self.view.op(call);
         let mut o = self.view.operands(call);

@@ -697,7 +697,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
 
     // 3. JIT tier-up planner: `hot_loop` (weight 300 * 4x loop boost = 1200) ranks above `main` (500)
     // and `mid` (500 via call-site sum), while `leaf` (weight 5 < threshold 100) is excluded.
-    let tier_up = crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100)));
+    let tier_up = must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100));
     assert_eq!(tier_up.len(), 3);
     assert_eq!(tier_up[0].body, id(4));
     assert!(tier_up[0].has_loops);
@@ -847,7 +847,7 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
 
     // 4. Valid BLAKE3 digest over a non-canonical IndirectSiteEntry (total_count < count0 + count1)
     //    must be rejected with `MalformedEntry` (Rule 3: never silently repair corrupt records).
-    let mut crafted = crate::guard_vec(alloc::vec::Vec::new());
+    let mut crafted = alloc::vec::Vec::new();
     crafted.extend_from_slice(&PGO_MAGIC);
     crafted.extend_from_slice(&PGO_VERSION.to_le_bytes());
     crafted.extend_from_slice(&1u64.to_le_bytes()); // default_weight

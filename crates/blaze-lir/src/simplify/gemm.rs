@@ -328,7 +328,7 @@ fn copy_redirected_preheader_term(
     dispatch_blk: u32,
     val_map: &[u32],
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let op = view.op(term);
     if op == Op::Jump {
@@ -410,12 +410,12 @@ struct CountedLoop {
     iv_ty: Ty,
     bound: u32,
     is_signed: bool,
-    pre_args: crate::GuardedVec<u32>,
-    back_args: crate::GuardedVec<u32>,
-    exit_args: crate::GuardedVec<u32>,
-    skip_args: crate::GuardedVec<u32>,
-    in_loop: crate::GuardedVec<bool>,
-    members: crate::GuardedVec<u32>,
+    pre_args: alloc::vec::Vec<u32>,
+    back_args: alloc::vec::Vec<u32>,
+    exit_args: alloc::vec::Vec<u32>,
+    skip_args: alloc::vec::Vec<u32>,
+    in_loop: alloc::vec::Vec<bool>,
+    members: alloc::vec::Vec<u32>,
 }
 
 #[inline]
@@ -531,11 +531,11 @@ fn preheader_guards_positive(
 fn discover_counted_loops(
     view: &View<'_>,
     cfg: &CfgInfo,
-) -> (crate::GuardedVec<CountedLoop>, crate::GuardedVec<(u32, u32)>) {
-    let mut back_latches = super::scratch_vec(0);
+) -> (alloc::vec::Vec<CountedLoop>, alloc::vec::Vec<(u32, u32)>) {
+    let mut back_latches = alloc::vec::Vec::with_capacity(0);
     let blocks = view.blocks();
-    let mut all_natural_loops = super::scratch_vec(0);
-    let mut counted = super::scratch_vec(0);
+    let mut all_natural_loops = alloc::vec::Vec::with_capacity(0);
+    let mut counted = alloc::vec::Vec::with_capacity(0);
 
     for h in 1..blocks {
         let header = to_u32(h);
@@ -588,7 +588,7 @@ fn discover_counted_loops(
             // outer loop's header branch after jump-threading collapses forwarding preheaders).
             let skip_args = match pre_br_skip {
                 Some((_, _, skip_blk, sa)) if skip_blk == exit => sa,
-                Some(_) | None => super::scratch_vec(0),
+                Some(_) | None => alloc::vec::Vec::with_capacity(0),
             };
 
             // Identify primary IV `0..bound` stepping by `+1`.
@@ -699,7 +699,7 @@ fn discover_counted_loops(
                     if !positive_const_bound(view, bound, is_signed) {
                         continue;
                     }
-                    super::scratch_vec(0)
+                    alloc::vec::Vec::with_capacity(0)
                 }
             };
 
@@ -1463,10 +1463,10 @@ struct GemmKernel<'a> {
 /// Index headers and cross-block uses once. A counted loop has exactly one
 /// back edge, so a count of one excludes every other natural loop.
 struct LoopIndex {
-    descendants: crate::GuardedVec<[Option<usize>; 3]>,
-    back_edges: crate::GuardedVec<usize>,
-    first_use: crate::GuardedVec<Option<usize>>,
-    uses: crate::GuardedVec<(u32, Option<usize>)>,
+    descendants: alloc::vec::Vec<[Option<usize>; 3]>,
+    back_edges: alloc::vec::Vec<usize>,
+    first_use: alloc::vec::Vec<Option<usize>>,
+    uses: alloc::vec::Vec<(u32, Option<usize>)>,
 }
 
 impl LoopIndex {
@@ -1476,8 +1476,8 @@ impl LoopIndex {
         counted: &[CountedLoop],
         natural: &[(u32, u32)],
     ) -> Self {
-        let mut headers = super::scratch_filled(view.blocks(), None);
-        let mut back_edges = super::scratch_filled(view.blocks(), 0usize);
+        let mut headers = alloc::vec![None; view.blocks()];
+        let mut back_edges = alloc::vec![0usize; view.blocks()];
         for (idx, lp) in counted.iter().enumerate() {
             set_at(&mut headers, to_idx(lp.header), Some(idx));
         }
@@ -1487,8 +1487,8 @@ impl LoopIndex {
         }
         // Count all natural back edges, but retain only the three possible
         // nested headers (middle, inner, and optional zeroing sibling).
-        let mut descendants = super::scratch_vec(0);
-        let mut subtree_edges = super::scratch_filled(view.blocks(), 0usize);
+        let mut descendants = alloc::vec::Vec::with_capacity(0);
+        let mut subtree_edges = alloc::vec![0usize; view.blocks()];
         for lp in counted {
             let mut nested: [Option<usize>; 3] = [None; 3];
             let mut edges = 0;
@@ -1507,8 +1507,8 @@ impl LoopIndex {
             };
             set_at(&mut subtree_edges, to_idx(lp.header), edges);
         }
-        let mut first_use = super::scratch_filled(view.blocks(), None);
-        let mut uses = super::scratch_vec(0);
+        let mut first_use = alloc::vec![None; view.blocks()];
+        let mut uses = alloc::vec::Vec::with_capacity(0);
         for inst in 0..view.len() {
             let user = at(&cfg.inst_block, inst);
             for_each_use(view, inst, |v| {
@@ -2065,8 +2065,8 @@ fn detect_gemm_nest<'a>(
     }
 
     // Scan every instruction in `l0`: collect all loads & stores and reject any other side effect.
-    let mut loads = super::scratch_vec::<u32>(0);
-    let mut stores = super::scratch_vec::<u32>(0);
+    let mut loads = alloc::vec::Vec::<u32>::with_capacity(0);
+    let mut stores = alloc::vec::Vec::<u32>::with_capacity(0);
     for &b32 in l0.members.iter() {
         for inst in view.block(Block(b32)) {
             let op = view.op(inst);
@@ -2500,13 +2500,13 @@ fn emit_gemm_lowered(
     let min_sme2 = opts.min_sme2_dim.max(1);
     let needs_alias = plan.check_ca || plan.check_cb;
 
-    let mut pre_args_new = super::scratch_vec::<u32>(kernel.outer_pre_args.len());
+    let mut pre_args_new = alloc::vec::Vec::<u32>::with_capacity(kernel.outer_pre_args.len());
     for &a in kernel.outer_pre_args {
         {
             pre_args_new.push(at(val_map, to_idx(a)))
         };
     }
-    let mut exit_args_new = super::scratch_vec::<u32>(kernel.outer_exit_args.len());
+    let mut exit_args_new = alloc::vec::Vec::<u32>::with_capacity(kernel.outer_exit_args.len());
     for &a in kernel.outer_exit_args {
         {
             exit_args_new.push(at(val_map, to_idx(a)))
@@ -2837,7 +2837,7 @@ fn emit_gemm_lowered(
         let c_j3 = push_param(func, Ty::PTR);
         let c_j_ptrs = [c_j0, c_j1, c_j2, c_j3];
 
-        let mut k_init_args = super::scratch_vec::<u32>(5 + 16);
+        let mut k_init_args = alloc::vec::Vec::<u32>::with_capacity(5 + 16);
         {
             k_init_args.push(a_i0)
         };
@@ -2910,7 +2910,7 @@ fn emit_gemm_lowered(
         let pa3_next = push_bin(func, Op::PtrAdd, Flags::NONE, Ty::PTR, pa3, k_elem_bytes);
         let pb_next = push_bin(func, Op::PtrAdd, Flags::NONE, Ty::PTR, pb, ldb_bytes);
 
-        let mut k_back_args = super::scratch_vec::<u32>(5 + 16);
+        let mut k_back_args = alloc::vec::Vec::<u32>::with_capacity(5 + 16);
         {
             k_back_args.push(pa0_next)
         };
@@ -3324,8 +3324,8 @@ fn detect_epilogue_loop<'a>(
     }
 
     // 3. Collect all memory ops inside `lp`: require exactly 2 `f32` loads and 1 `f32` store.
-    let mut loads = super::scratch_vec(0);
-    let mut stores = super::scratch_vec(0);
+    let mut loads = alloc::vec::Vec::with_capacity(0);
+    let mut stores = alloc::vec::Vec::with_capacity(0);
     for &b32 in lp.members.iter() {
         for inst in view.block(Block(b32)) {
             let op = view.op(inst);
@@ -3488,13 +3488,13 @@ fn emit_epilogue_lowered(
     let min_len = opts.min_sme2_dim.max(1);
     let needs_alias = plan.check_out_src || plan.check_out_bias;
 
-    let mut pre_args_new = super::scratch_vec::<u32>(ep.pre_args.len());
+    let mut pre_args_new = alloc::vec::Vec::<u32>::with_capacity(ep.pre_args.len());
     for &a in ep.pre_args {
         {
             pre_args_new.push(at(val_map, to_idx(a)))
         };
     }
-    let mut exit_args_new = super::scratch_vec::<u32>(ep.exit_args.len());
+    let mut exit_args_new = alloc::vec::Vec::<u32>::with_capacity(ep.exit_args.len());
     for &a in ep.exit_args {
         {
             exit_args_new.push(at(val_map, to_idx(a)))
@@ -3616,9 +3616,9 @@ pub fn optimize_gemm_loops(view: View<'_>, opts: GemmOpts) -> Result<GemmOutput,
     // Collect up to `MAX_GEMMS_PER_FUNC` disjoint triple-nested GEMM kernels in deterministic order.
     let blocks = view.blocks();
     let index = LoopIndex::build(&view, &cfg, &counted, &all_natural_loops);
-    let mut claimed_blocks = super::scratch_filled(blocks, false);
-    let mut claimed_preheaders = super::scratch_filled(blocks, false);
-    let mut kernels = super::scratch_vec::<GemmKernel<'_>>(0);
+    let mut claimed_blocks = alloc::vec![false; blocks];
+    let mut claimed_preheaders = alloc::vec![false; blocks];
+    let mut kernels = alloc::vec::Vec::<GemmKernel<'_>>::with_capacity(0);
 
     if counted.len() >= 3 {
         for (outer_idx, candidate) in counted.iter().enumerate() {
@@ -3646,7 +3646,7 @@ pub fn optimize_gemm_loops(view: View<'_>, opts: GemmOpts) -> Result<GemmOutput,
     }
 
     // When SME2 is enabled, also collect disjoint 1D `f32` affine+ReLU epilogue loops.
-    let mut epilogues = super::scratch_vec::<EpilogueKernel<'_>>(0);
+    let mut epilogues = alloc::vec::Vec::<EpilogueKernel<'_>>::with_capacity(0);
     if opts.enable_sme2 {
         for (idx, candidate) in counted.iter().enumerate() {
             if epilogues.len() >= MAX_GEMMS_PER_FUNC {
@@ -3677,12 +3677,12 @@ pub fn optimize_gemm_loops(view: View<'_>, opts: GemmOpts) -> Result<GemmOutput,
     }
 
     // Plan lowering paths and compute exact appended block indices for every selected GEMM & epilogue.
-    let mut plans = super::scratch_vec::<LowerPlan>(kernels.len());
-    let mut ep_plans = super::scratch_vec::<EpiloguePlan>(epilogues.len());
+    let mut plans = alloc::vec::Vec::<LowerPlan>::with_capacity(kernels.len());
+    let mut ep_plans = alloc::vec::Vec::<EpiloguePlan>::with_capacity(epilogues.len());
     let mut stats = GemmStats::default();
     let mut next_blk = to_u32(blocks);
-    let mut preheader_redirect = super::scratch_filled(blocks, NONE);
-    let mut preheader_old_header = super::scratch_filled(blocks, NONE);
+    let mut preheader_redirect = alloc::vec![NONE; blocks];
+    let mut preheader_old_header = alloc::vec![NONE; blocks];
 
     for k in kernels.iter() {
         let compact_strides = k.lda.matches_bound(&view, k.k_dim)
@@ -3756,8 +3756,8 @@ pub fn optimize_gemm_loops(view: View<'_>, opts: GemmOpts) -> Result<GemmOutput,
     let mut func = view.to_func_in();
     clear_code_columns(&mut func);
 
-    let mut val_map = super::scratch_filled(view.len(), NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; view.len()];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b32 = to_u32(b);

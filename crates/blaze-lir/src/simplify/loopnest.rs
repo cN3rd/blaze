@@ -26,10 +26,10 @@ use super::{
     },
     decode::IntMode::Narrow,
     licm::LoopPass,
-    scratch_filled, scratch_vec, set_at, to_idx, to_u32,
+    set_at, to_idx, to_u32,
 };
 use crate::{
-    Block, BlockKind, Flags, Func, GuardedVec, IntCond, Op, Ty, View,
+    Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
     cfg::{AllPreds, CfgAnalysis},
     func::{ParamFactsRec, SigId},
     polyhedral::{ByteAccess, fusion_independent},
@@ -105,7 +105,7 @@ struct HeaderBranch {
     is_signed: bool,
     body_blk: u32,
     exit_blk: u32,
-    exit_args: GuardedVec<u32>,
+    exit_args: alloc::vec::Vec<u32>,
     /// True if `Br` takes `then` to `body_blk` and `else` to `exit_blk`.
     body_is_then: bool,
 }
@@ -199,10 +199,10 @@ struct SimpleLoop {
     header: u32,
     body: u32,
     exit: u32,
-    exit_args: GuardedVec<u32>,
+    exit_args: alloc::vec::Vec<u32>,
     body_is_then: bool,
-    pre_args: GuardedVec<u32>,
-    back_args: GuardedVec<u32>,
+    pre_args: alloc::vec::Vec<u32>,
+    back_args: alloc::vec::Vec<u32>,
     iv_pos: usize,
     iv_inst: u32,
     iv_ty: Ty,
@@ -494,7 +494,7 @@ fn parse_simple_loop(
     view: &View<'_>,
     header: u32,
     enter_pred: u32,
-    pre_args: GuardedVec<u32>,
+    pre_args: alloc::vec::Vec<u32>,
     preds: &AllPreds,
     inst_block: &[u32],
 ) -> Option<SimpleLoop> {
@@ -576,8 +576,8 @@ struct FusionPlan {
     loop2: SimpleLoop,
     /// Per instruction index of `view`: `NONE`, or the SSA value in `body1` forwarded directly to
     /// replace a load in `body2`.
-    forward: GuardedVec<u32>,
-    omit: GuardedVec<bool>,
+    forward: alloc::vec::Vec<u32>,
+    omit: alloc::vec::Vec<bool>,
 }
 
 fn find_fusion_candidate(view: &View<'_>) -> Option<FusionPlan> {
@@ -691,7 +691,8 @@ fn find_fusion_candidate(view: &View<'_>) -> Option<FusionPlan> {
                 if !ok {
                     continue;
                 }
-                let mut args2: GuardedVec<u32> = scratch_vec(loop1.exit_args.len());
+                let mut args2: alloc::vec::Vec<u32> =
+                    alloc::vec::Vec::with_capacity(loop1.exit_args.len());
                 for &a in loop1.exit_args.iter() {
                     {
                         args2.push(a)
@@ -754,7 +755,7 @@ fn find_fusion_candidate(view: &View<'_>) -> Option<FusionPlan> {
         let Some(ceiling) = bound_ceiling(view, loop1.bound, &facts) else { continue };
         let Some(last) = ceiling.checked_sub(1) else { continue };
         let Ok(last_iv) = i64::try_from(last) else { continue };
-        let mut accesses: GuardedVec<IndexedAccess> = scratch_vec(0);
+        let mut accesses: alloc::vec::Vec<IndexedAccess> = alloc::vec::Vec::with_capacity(0);
         let mut legal = true;
         for lp in [&loop1, &loop2] {
             let header = view.params(Block(lp.header)).end..view.terminator(Block(lp.header));
@@ -805,13 +806,13 @@ fn find_fusion_candidate(view: &View<'_>) -> Option<FusionPlan> {
             continue;
         }
 
-        let mut forward = scratch_filled(len, NONE);
-        let mut omit = scratch_filled(len, false);
+        let mut forward = alloc::vec![NONE; len];
+        let mut omit = alloc::vec![false; len];
         let producer = |a: IndexedAccess| at_u32(&inst_block, to_idx(a.inst)) == loop1.body;
         // Each PtrAdd has just one base. Track the earliest consumer store
         // separately by base, preserving the instruction-order clobber test.
-        let mut ptr_base = scratch_filled(len, NONE);
-        let mut first_write = scratch_filled(len, NONE);
+        let mut ptr_base = alloc::vec![NONE; len];
+        let mut first_write = alloc::vec![NONE; len];
         for &a in accesses.iter() {
             set_at(&mut ptr_base, to_idx(a.ptr), a.base);
             if !producer(a) && a.store_val != NONE {
@@ -921,7 +922,7 @@ pub fn fuse_adjacent_loops(view: View<'_>) -> Result<LoopNestOutput, SimplifyErr
             bu == plan.loop2.header || bu == plan.loop2.body || plan.connector == Some(bu)
         };
 
-        let mut blk_map = scratch_filled(blocks, NONE);
+        let mut blk_map = alloc::vec![NONE; blocks];
         let mut next_blk = 0u32;
         for b in 0..blocks {
             if !is_removed(b) {
@@ -932,8 +933,8 @@ pub fn fuse_adjacent_loops(view: View<'_>) -> Result<LoopNestOutput, SimplifyErr
 
         let mut func = v.to_func_in();
         clear_code_columns(&mut func);
-        let mut val_map = scratch_filled(len, NONE);
-        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+        let mut val_map = alloc::vec![NONE; len];
+        let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
         let h1_params = v.params(Block(plan.loop1.header));
         let h2_params = v.params(Block(plan.loop2.header));
@@ -978,7 +979,7 @@ pub fn fuse_adjacent_loops(view: View<'_>) -> Result<LoopNestOutput, SimplifyErr
                         set_at(&mut val_map, inst, mapped);
                     }
                 }
-                let mut fused_pre_args: GuardedVec<EmitVal> = scratch_vec(
+                let mut fused_pre_args: alloc::vec::Vec<EmitVal> = alloc::vec::Vec::with_capacity(
                     plan.loop1.pre_args.len().saturating_add(plan.loop2.pre_args.len()).min(len),
                 );
                 for &a in plan.loop1.pre_args.iter() {
@@ -1050,8 +1051,8 @@ pub fn fuse_adjacent_loops(view: View<'_>) -> Result<LoopNestOutput, SimplifyErr
                 }
                 let br_at = to_idx(at_u32(v.data, term));
                 let cond_emit = EmitVal::resolve(&val_map, at_u32(v.extra, br_at));
-                let mut exit2_args_new: GuardedVec<EmitVal> =
-                    scratch_vec(plan.loop2.exit_args.len());
+                let mut exit2_args_new: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(plan.loop2.exit_args.len());
                 for &ea in plan.loop2.exit_args.iter() {
                     {
                         exit2_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -1114,7 +1115,7 @@ pub fn fuse_adjacent_loops(view: View<'_>) -> Result<LoopNestOutput, SimplifyErr
                         set_at(&mut val_map, inst, mapped);
                     }
                 }
-                let mut fused_back_args: GuardedVec<EmitVal> = scratch_vec(
+                let mut fused_back_args: alloc::vec::Vec<EmitVal> = alloc::vec::Vec::with_capacity(
                     plan.loop1.back_args.len().saturating_add(plan.loop2.back_args.len()).min(len),
                 );
                 for &a in plan.loop1.back_args.iter() {
@@ -1377,7 +1378,7 @@ struct InterchangePlan {
     preheader: u32,
     inner_pre: Option<u32>,
     exit: u32,
-    exit_args: GuardedVec<u32>,
+    exit_args: alloc::vec::Vec<u32>,
     iv_ty: Ty,
     is_signed: bool,
     outer_iv: u32,
@@ -1386,13 +1387,13 @@ struct InterchangePlan {
     inner_iv: u32,
     inner_init: u32,
     inner_bound: u32,
-    reductions: GuardedVec<NestReduction>,
+    reductions: alloc::vec::Vec<NestReduction>,
     /// Instructions in `inner_body` hoisted into the new outer loop body (`j_body`).
-    hoisted_j_insts: GuardedVec<u32>,
+    hoisted_j_insts: alloc::vec::Vec<u32>,
     /// Remaining payload instructions executed inside the new unit-stride inner loop (`i_body`).
-    payload_insts: GuardedVec<u32>,
+    payload_insts: alloc::vec::Vec<u32>,
     /// Mask of blocks belonging to the original 2D loop nest.
-    in_nest: GuardedVec<bool>,
+    in_nest: alloc::vec::Vec<bool>,
 }
 
 fn find_interchange_candidate(view: &View<'_>) -> Option<InterchangePlan> {
@@ -1547,7 +1548,7 @@ fn find_interchange_candidate(view: &View<'_>) -> Option<InterchangePlan> {
 
         let inner_body = inner_loop.body;
         candidates = candidates.checked_sub(1)?;
-        let mut in_nest = scratch_filled(blocks, false);
+        let mut in_nest = alloc::vec![false; blocks];
         set_at(&mut in_nest, to_idx(outer_hdr), true);
         if let Some(ip) = inner_pre {
             set_at(&mut in_nest, to_idx(ip), true);
@@ -1576,9 +1577,10 @@ fn find_interchange_candidate(view: &View<'_>) -> Option<InterchangePlan> {
         if ih_params.len() != oh_pc {
             continue;
         }
-        let mut reductions: GuardedVec<NestReduction> = scratch_vec(oh_pc - 1);
+        let mut reductions: alloc::vec::Vec<NestReduction> =
+            alloc::vec::Vec::with_capacity(oh_pc - 1);
         let mut red_ok = true;
-        let mut is_red_update = scratch_filled(len, false);
+        let mut is_red_update = alloc::vec![false; len];
         for opos in 0..oh_pc {
             if opos == outer_iv_pos {
                 continue;
@@ -1747,9 +1749,9 @@ fn find_interchange_candidate(view: &View<'_>) -> Option<InterchangePlan> {
 
         // Partition `inner_body` instructions into `j`-only hoistable invariants (computed once per
         // outer `j` row) vs inner-loop payload instructions (executed at unit stride along `i`).
-        let mut is_hoisted = scratch_filled(len, false);
-        let mut hoisted_j_insts: GuardedVec<u32> = scratch_vec(0);
-        let mut payload_insts: GuardedVec<u32> = scratch_vec(0);
+        let mut is_hoisted = alloc::vec![false; len];
+        let mut hoisted_j_insts: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(0);
+        let mut payload_insts: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(0);
         for inst in ib_range.start..(ib_range.end - 1) {
             if inst == to_idx(inner_loop.iv_next) {
                 continue;
@@ -1844,7 +1846,7 @@ pub fn interchange_and_tile_loops(
     let pre_idx = to_idx(plan.preheader);
     let insert_at = pre_idx + 1;
 
-    let mut blk_map = scratch_filled(blocks, NONE);
+    let mut blk_map = alloc::vec![NONE; blocks];
     let mut next_blk = 0u32;
     for b in 0..=pre_idx {
         if !at_bool(&plan.in_nest, b) {
@@ -1864,8 +1866,8 @@ pub fn interchange_and_tile_loops(
 
     let mut func = view.to_func_in();
     clear_code_columns(&mut func);
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     let cmp_cond = if plan.is_signed { IntCond::Slt } else { IntCond::Ult };
     let num_red = plan.reductions.len();
     let header_capacity = num_red.saturating_add(1).min(len);
@@ -1873,7 +1875,7 @@ pub fn interchange_and_tile_loops(
 
     let emit_hoisted_and_inner = |func: &mut Func,
                                   val_map: &mut [u32],
-                                  fixups: &mut crate::GuardedVec<ValFixup>,
+                                  fixups: &mut alloc::vec::Vec<ValFixup>,
                                   j_body_iv_start: EmitVal,
                                   j_body_iv_end: EmitVal,
                                   j_hdr_blk: u32,
@@ -2016,7 +2018,8 @@ pub fn interchange_and_tile_loops(
                 let i_body_blk = nest_base + 3;
                 let j_latch_blk = nest_base + 4;
 
-                let mut pre_args: GuardedVec<EmitVal> = scratch_vec(header_capacity);
+                let mut pre_args: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(header_capacity);
                 {
                     pre_args.push(inner_init_emit)
                 };
@@ -2031,7 +2034,7 @@ pub fn interchange_and_tile_loops(
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(normal_kind);
                 let j_param = push_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
-                let mut j_accs: GuardedVec<u32> = scratch_vec(num_red);
+                let mut j_accs: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(num_red);
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
                     {
@@ -2039,7 +2042,8 @@ pub fn interchange_and_tile_loops(
                     };
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
-                let mut exit_args_new: GuardedVec<EmitVal> = scratch_vec(plan.exit_args.len());
+                let mut exit_args_new: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(plan.exit_args.len());
                 for &ea in plan.exit_args.iter() {
                     {
                         exit_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -2094,7 +2098,8 @@ pub fn interchange_and_tile_loops(
                     (false, false) => tile_size,
                 };
 
-                let mut pre_args: GuardedVec<EmitVal> = scratch_vec(header_capacity);
+                let mut pre_args: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(header_capacity);
                 {
                     pre_args.push(outer_init_emit)
                 };
@@ -2117,7 +2122,8 @@ pub fn interchange_and_tile_loops(
                     };
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
-                let mut exit_args_new: GuardedVec<EmitVal> = scratch_vec(plan.exit_args.len());
+                let mut exit_args_new: alloc::vec::Vec<EmitVal> =
+                    alloc::vec::Vec::with_capacity(plan.exit_args.len());
                 for &ea in plan.exit_args.iter() {
                     {
                         exit_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -2171,7 +2177,7 @@ pub fn interchange_and_tile_loops(
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(normal_kind);
                 let j_param = push_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
-                let mut j_accs: GuardedVec<u32> = scratch_vec(num_red);
+                let mut j_accs: alloc::vec::Vec<u32> = alloc::vec::Vec::with_capacity(num_red);
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
                     {
@@ -2281,8 +2287,7 @@ mod tests {
 
     use super::{
         Block, BlockKind, Flags, Func, IntCond, NONE, Op, Stride, Ty, View, analyze_iv_stride,
-        fuse_adjacent_loops, interchange_and_tile_loops, scratch_filled, scratch_owners, to_idx,
-        to_u32, verify,
+        fuse_adjacent_loops, interchange_and_tile_loops, scratch_owners, to_idx, to_u32, verify,
     };
     use crate::tests::{must_ok, must_ok_msg};
     use crate::{
@@ -2730,7 +2735,7 @@ mod tests {
         // The inner header immediately precedes `ld_blk` (`i_hdr` -> `i_body`).
         let inner_hdr_blk = ld_blk - 1;
         let inner_iv = to_u32(iv.params(Block(inner_hdr_blk)).start);
-        let mut in_inner = scratch_filled(iv.blocks(), false);
+        let mut in_inner = alloc::vec![false; iv.blocks()];
         in_inner[to_idx(inner_hdr_blk)] = true;
         in_inner[to_idx(ld_blk)] = true;
         let ld_ptr = iv.extra[to_idx(iv.data[ld_inst])];

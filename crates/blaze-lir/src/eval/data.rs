@@ -89,19 +89,19 @@ pub(super) enum Placed {
 /// The run's data and functions: the allocations no frame closes.
 pub(super) struct Data {
     /// Data and functions, by id ascending (ids are taken from `Memory::next` as placed).
-    pub(super) fixed: crate::GuardedVec<Alloc>,
+    pub(super) fixed: alloc::vec::Vec<Alloc>,
     /// Each placed allocation's id, by what it is.
     placed: Map<Placed, u32, FixedState>,
     /// The function each `Kind::Func { at }` names.
-    funcs: crate::GuardedVec<BodyId>,
+    funcs: alloc::vec::Vec<BodyId>,
 }
 
 impl Data {
     pub(super) fn new() -> Data {
         Data {
-            fixed: crate::guard_vec(alloc::vec::Vec::new()),
+            fixed: alloc::vec::Vec::new(),
             placed: Map::with_hasher(FixedState::default()),
-            funcs: crate::guard_vec(alloc::vec::Vec::new()),
+            funcs: alloc::vec::Vec::new(),
         }
     }
 
@@ -159,7 +159,7 @@ impl<'a> Run<'a> {
             return Ok(id);
         }
         let id = self.make(inst, first)?;
-        let mut work = crate::guard_vec(alloc::vec::Vec::new());
+        let mut work = alloc::vec::Vec::new();
         if work.try_reserve(1).is_err() {
             return Err(self.refuse(inst, "a relocation queue beyond the evaluator's capacity"));
         }
@@ -220,7 +220,7 @@ impl<'a> Run<'a> {
         &mut self,
         inst: usize,
         target: Placed,
-        work: &mut crate::GuardedVec<(Placed, u32)>,
+        work: &mut alloc::vec::Vec<(Placed, u32)>,
     ) -> Result<u32, EvalError> {
         if let Some(id) = self.memory.data.id_of(target) {
             return Ok(id);
@@ -300,7 +300,7 @@ impl<'a> Run<'a> {
         };
         // Inserted at `start`: appended, then rotated into place (`splice` needs a nightly
         // allocator bound `A` does not carry).
-        self.memory.bytes.extend_from_iter(bytes.iter().copied().map(Byte::Plain));
+        self.memory.bytes.extend(bytes.iter().copied().map(Byte::Plain));
         let Some(tail) = self
             .memory
             .bytes

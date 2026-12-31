@@ -142,22 +142,22 @@ fn every_tier_agrees_with_the_evaluator() {
 /// `f(params) = body(params)`, returning the one value `body` gives, of type `ret`.
 fn one(params: &[Ty], ret: Ty, body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Value) -> Func {
     let mut b = Builder::<Full>::new(64);
-    let mut sig_params = crate::guard_vec(alloc::vec::Vec::new());
-    sig_params.extend_from_iter(params.iter().map(|&ty| Param::of(ty)));
+    let mut sig_params = alloc::vec::Vec::new();
+    sig_params.extend(params.iter().map(|&ty| Param::of(ty)));
     let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[Param::of(ret)]);
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
-    let mut values = crate::guard_vec(alloc::vec::Vec::new());
-    values.extend_from_iter(params.iter().map(|&ty| b.param(ty)));
+    let mut values = alloc::vec::Vec::new();
+    values.extend(params.iter().map(|&ty| b.param(ty)));
     let value = body(&mut b, &values);
     b.ret(&[value]);
     must_ok_msg(b.finish_checked(), "a hand-built function builds")
 }
 
 fn ran(func: &Func, args: &[u128]) -> Outcome {
-    let mut inputs = crate::guard_vec(alloc::vec::Vec::new());
-    inputs.extend_from_iter(args.iter().map(|&it| Val::Int(it)));
+    let mut inputs = alloc::vec::Vec::new();
+    inputs.extend(args.iter().map(|&it| Val::Int(it)));
     must_ok_msg(eval::run_in(func.view(), &inputs, FUEL), "the evaluator runs it")
 }
 

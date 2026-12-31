@@ -27,13 +27,10 @@
 //! one field each, past the slots (a value is stored once where it is made and loaded at each
 //! use; its own life is not tracked by markers).
 
-use crate::GuardedVec;
 use core::cmp::Reverse;
 
 use super::CoroutineError::TooLarge;
-use super::{
-    Body, CoroutineError, Plant, align_up, index_word, successors, try_filled, zero_words,
-};
+use super::{Body, CoroutineError, Plant, align_up, index_word, successors, zero_words};
 use crate::{Block, Op, func::NONE};
 
 /// Per held block, the slots whose address may have been taken (or whose storage begun) and
@@ -41,8 +38,8 @@ use crate::{Block, Op, func::NONE};
 /// body, `words` words per block.
 pub(super) struct Addressed {
     pub(super) words: usize,
-    pub(super) at_start: GuardedVec<u64>,
-    pub(super) at_end: GuardedVec<u64>,
+    pub(super) at_start: alloc::vec::Vec<u64>,
+    pub(super) at_end: alloc::vec::Vec<u64>,
 }
 
 /// The pass's may-analysis of slot storage (the module's first rule): the one place it is
@@ -90,8 +87,8 @@ pub(super) fn addressed(body: &Body<'_>) -> Result<Addressed, CoroutineError> {
         }
     }
     // The least fixed point, by a work list: a block is done again when its start grew.
-    let mut queued = try_filled(blocks, false)?;
-    let mut work = crate::coroutine::try_scratch_vec(blocks)?;
+    let mut queued = alloc::vec![false; blocks];
+    let mut work = alloc::vec::Vec::with_capacity(blocks);
     for b in held.rev() {
         *queued.get_mut(b).ok_or(TooLarge)? = true;
         work.push(index_word(b)?);
@@ -153,9 +150,9 @@ pub(super) fn conflicts(
     live: &Addressed,
     kept: &[bool],
     plant: Plant,
-) -> Result<GuardedVec<u64>, CoroutineError> {
+) -> Result<alloc::vec::Vec<u64>, CoroutineError> {
     let view = &body.view;
-    let mut ordinal = try_filled(kept.len(), NONE)?;
+    let mut ordinal = alloc::vec![NONE; kept.len()];
     let mut n = 0usize;
     for (slot, &keep) in ordinal.iter_mut().zip(kept) {
         if keep {
@@ -248,19 +245,19 @@ pub(super) fn offsets(
     sizes: &[(u32, u8)],
     conflicts: &[u64],
     start: u32,
-) -> Result<GuardedVec<u32>, CoroutineError> {
+) -> Result<alloc::vec::Vec<u32>, CoroutineError> {
     let n = sizes.len();
     let rw = crate::arith::ceil_div_usize(n, 64);
     if conflicts.len() != n.checked_mul(rw).ok_or(TooLarge)? {
         return Err(TooLarge);
     }
-    let mut order = crate::coroutine::try_scratch_vec(n)?;
-    order.extend_from_iter(sizes.iter().copied().enumerate());
+    let mut order = alloc::vec::Vec::with_capacity(n);
+    order.extend(sizes.iter().copied().enumerate());
     order.sort_unstable_by_key(|&(i, (size, _))| (Reverse(size), i));
-    let mut offset = try_filled(n, 0u32)?;
-    let mut placed = try_filled(n, false)?;
+    let mut offset = alloc::vec![0u32; n];
+    let mut placed = alloc::vec![false; n];
     // The placed slots `i` conflicts with, as byte ranges, by rising start.
-    let mut taken: GuardedVec<(u64, u64)> = crate::coroutine::try_scratch_vec(n)?;
+    let mut taken: alloc::vec::Vec<(u64, u64)> = alloc::vec::Vec::with_capacity(n);
     for &(i, (size, align)) in order.iter() {
         if align >= 32 {
             return Err(TooLarge);

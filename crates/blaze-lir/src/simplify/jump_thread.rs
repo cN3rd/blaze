@@ -124,12 +124,12 @@ struct InEdge {
 /// Compact CFG, dominators, incoming plain edges, and instruction owners for one round.
 struct Cfg {
     inner: CfgAnalysis,
-    plain_only: crate::GuardedVec<bool>,
+    plain_only: alloc::vec::Vec<bool>,
     /// `NONE` = 0 reachable preds; `p` = sole reachable pred `p`; `MULTI_PRED` = 2+ distinct preds.
-    unique_pred: crate::GuardedVec<u32>,
-    in_start: crate::GuardedVec<u32>,
-    in_edges: crate::GuardedVec<InEdge>,
-    owner: crate::GuardedVec<u32>,
+    unique_pred: alloc::vec::Vec<u32>,
+    in_start: alloc::vec::Vec<u32>,
+    in_edges: alloc::vec::Vec<InEdge>,
+    owner: alloc::vec::Vec<u32>,
 }
 
 impl Cfg {
@@ -146,7 +146,7 @@ impl Cfg {
 
         // Collect `plain_only` across ALL blocks (including unreachable ones, since `verify` checks
         // non-plain edges on every block), and reachable incoming plain edge lists.
-        let mut plain_only = crate::simplify::scratch_filled(blocks, true);
+        let mut plain_only = alloc::vec![true; blocks];
         set_at(&mut plain_only, 0, false);
         for b in 0..blocks {
             let term = view.terminator(Block(to_u32(b)));
@@ -157,7 +157,7 @@ impl Cfg {
             });
         }
 
-        let mut unique_pred = crate::simplify::scratch_filled(blocks, NONE);
+        let mut unique_pred = alloc::vec![NONE; blocks];
         for b in 0..blocks {
             let ps = inner.preds(to_u32(b));
             let val = match ps {
@@ -168,8 +168,8 @@ impl Cfg {
             set_at(&mut unique_pred, b, val);
         }
 
-        let mut in_start = crate::simplify::scratch_filled(blocks + 1, 0u32);
-        let mut in_edges = super::scratch_vec(0);
+        let mut in_start = alloc::vec![0u32; blocks + 1];
+        let mut in_edges = alloc::vec::Vec::with_capacity(0);
         let dummy = InEdge { pred: 0, ordinal: NONE, args_start: 0, args_len: 0 };
         if !build_csr::<InEdge, _>(
             &mut in_start,
@@ -220,14 +220,14 @@ impl Cfg {
 
 /// CSR mapping each instruction `v` to every reachable block `b != owner[v]` that uses `v`.
 struct CrossUses {
-    start: crate::GuardedVec<u32>,
-    blocks: crate::GuardedVec<u32>,
+    start: alloc::vec::Vec<u32>,
+    blocks: alloc::vec::Vec<u32>,
 }
 
 impl CrossUses {
     fn build(view: &View<'_>, cfg: &Cfg) -> Self {
         let len = view.len();
-        let mut pairs = super::scratch_vec(0);
+        let mut pairs = alloc::vec::Vec::with_capacity(0);
         for &b in cfg.inner.rpo.iter() {
             for inst in view.block(Block(b)) {
                 for_each_use(view, inst, |v| {
@@ -241,7 +241,7 @@ impl CrossUses {
         }
         pairs.sort_unstable();
         pairs.dedup();
-        let mut start = crate::simplify::scratch_filled(len + 1, 0u32);
+        let mut start = alloc::vec![0u32; len + 1];
         for &(v, _) in pairs.iter() {
             if let Some(c) = start.get_mut(to_idx(v) + 1) {
                 *c += 1;
@@ -253,7 +253,7 @@ impl CrossUses {
                 *cur += prev;
             }
         }
-        let mut blocks = super::scratch_vec(pairs.len());
+        let mut blocks = alloc::vec::Vec::with_capacity(pairs.len());
         for &(_, b) in pairs.iter() {
             {
                 blocks.push(b)
@@ -2326,9 +2326,9 @@ fn eval_global_inst(
 /// Computes sound global static facts (integer constants, `null`, and provably non-null pointers,
 /// including loop-inductive `ptr_add` pointers from `slice::Iter::next`, plus `icmp`/`select`/
 /// bitwise folding over those facts).
-fn compute_global_vals(view: &View<'_>, cfg: &Cfg) -> crate::GuardedVec<EvalVal> {
+fn compute_global_vals(view: &View<'_>, cfg: &Cfg) -> alloc::vec::Vec<EvalVal> {
     let len = view.len();
-    let mut vals = crate::simplify::scratch_filled(len, EvalVal::Unknown);
+    let mut vals = alloc::vec![EvalVal::Unknown; len];
 
     // Entry parameters carrying `nonnull` or non-nullable `dereferenceable` facts.
     if view.blocks() > 0 {
@@ -2546,17 +2546,17 @@ fn eval_block_terminator(
 
 /// Rewrites every terminator marked in `jump` into an unconditional `Op::Jump` and drops any
 /// blocks made unreachable, returning verified LIR.
-fn fold_terminators(view: View<'_>, jump: crate::GuardedVec<u32>) -> Result<Func, SimplifyError> {
+fn fold_terminators(view: View<'_>, jump: alloc::vec::Vec<u32>) -> Result<Func, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     let reached = reachable(&view, &jump);
-    let mut stands = super::scratch_vec(len);
+    let mut stands = alloc::vec::Vec::with_capacity(len);
     for v in 0..len {
         {
             stands.push(to_u32(v))
         };
     }
-    let mut inst_kept = crate::simplify::scratch_filled(len, false);
+    let mut inst_kept = alloc::vec![false; len];
     for b in 0..blocks {
         if at(&reached, b, false) {
             for inst in view.block(Block(to_u32(b))) {
@@ -2568,12 +2568,12 @@ fn fold_terminators(view: View<'_>, jump: crate::GuardedVec<u32>) -> Result<Func
         block_kept: reached,
         inst_kept,
         stands,
-        constant: crate::simplify::scratch_filled(len, None),
+        constant: alloc::vec![None; len],
         jump,
-        devirt: crate::simplify::scratch_filled(len, NONE),
-        merge_next: crate::simplify::scratch_filled(blocks, NONE),
-        fma_fuse: crate::simplify::scratch_filled(len, None),
-        flags_and: crate::simplify::scratch_filled(len, u8::MAX),
+        devirt: alloc::vec![NONE; len],
+        merge_next: alloc::vec![NONE; blocks],
+        fma_fuse: alloc::vec![None; len],
+        flags_and: alloc::vec![u8::MAX; len],
     };
     rebuild(view, &edit)
 }
@@ -2921,20 +2921,20 @@ struct PostInEdge {
 /// in `O(|OldDom(m_block)|)` without per-candidate `O(blocks)` allocations or clears.
 struct PostScratch {
     /// Maps global block id -> local node id (`1..=d_len`) in `OldDom(m_block)`, or `NONE`.
-    block_to_local: crate::GuardedVec<u32>,
+    block_to_local: alloc::vec::Vec<u32>,
     /// `local_to_block[0] = NONE` (virtual `ROOT` contracting `V_reach(G) \ OldDom(m_block)`),
     /// `local_to_block[1] = m_block`, `local_to_block[2..]` = remaining blocks in `OldDom(m_block)`.
-    local_to_block: crate::GuardedVec<u32>,
+    local_to_block: alloc::vec::Vec<u32>,
     /// Reusable DFS stack for enumerating `OldDom(m_block)` from `cfg.inner.dom_children`.
-    dom_stack: crate::GuardedVec<u32>,
+    dom_stack: alloc::vec::Vec<u32>,
 }
 
 impl PostScratch {
     fn new(blocks: usize) -> Self {
         Self {
-            block_to_local: crate::simplify::scratch_filled(blocks, NONE),
-            local_to_block: super::scratch_vec(0),
-            dom_stack: super::scratch_vec(0),
+            block_to_local: alloc::vec![NONE; blocks],
+            local_to_block: alloc::vec::Vec::with_capacity(0),
+            dom_stack: alloc::vec::Vec::with_capacity(0),
         }
     }
 
@@ -2955,8 +2955,8 @@ impl PostScratch {
 /// isomorphic to the full-function post-threading CFG `G'`, computed in `O(|D| + |E(D)| + |T|)`.
 struct PostCfg {
     cfg: CfgAnalysis,
-    in_start: crate::GuardedVec<u32>,
-    in_edges: crate::GuardedVec<PostInEdge>,
+    in_start: alloc::vec::Vec<u32>,
+    in_edges: alloc::vec::Vec<PostInEdge>,
 }
 
 impl PostCfg {
@@ -3068,8 +3068,8 @@ impl PostCfg {
         }
 
         // Tagged reachable incoming edge CSR on `Q` (preserving parallel threaded + normal edges).
-        let mut in_start = crate::simplify::scratch_filled(q_nodes + 1, 0u32);
-        let mut in_edges = super::scratch_vec(0);
+        let mut in_start = alloc::vec![0u32; q_nodes + 1];
+        let mut in_edges = alloc::vec::Vec::with_capacity(0);
         let dummy = PostInEdge { pred: 0, is_threaded: false };
         if !build_csr::<PostInEdge, _>(
             &mut in_start,
@@ -3112,21 +3112,21 @@ impl PostCfg {
 /// that subtree can only introduce a definition at the same or a lower depth.
 /// Depth buckets avoid sorting and each visited block's edges are scanned once.
 struct LiveDefs {
-    heads: crate::GuardedVec<u32>,
-    next: crate::GuardedVec<u32>,
-    owner: crate::GuardedVec<u32>,
-    stack: crate::GuardedVec<u32>,
-    phis: crate::GuardedVec<u32>,
+    heads: alloc::vec::Vec<u32>,
+    next: alloc::vec::Vec<u32>,
+    owner: alloc::vec::Vec<u32>,
+    stack: alloc::vec::Vec<u32>,
+    phis: alloc::vec::Vec<u32>,
 }
 
 impl LiveDefs {
     fn new(nodes: usize) -> Self {
         Self {
-            heads: crate::simplify::scratch_filled(nodes, NONE),
-            next: crate::simplify::scratch_filled(nodes, NONE),
-            owner: crate::simplify::scratch_filled(nodes, NONE),
-            stack: super::scratch_vec(0),
-            phis: super::scratch_vec(0),
+            heads: alloc::vec![NONE; nodes],
+            next: alloc::vec![NONE; nodes],
+            owner: alloc::vec![NONE; nodes],
+            stack: alloc::vec::Vec::with_capacity(0),
+            phis: alloc::vec::Vec::with_capacity(0),
         }
     }
 
@@ -3215,10 +3215,10 @@ struct Promotion {
 
 struct BlockPlan {
     m_block: u32,
-    edges: crate::GuardedVec<ThreadedEdge>,
-    promotions: crate::GuardedVec<Promotion>,
-    hoisted: crate::GuardedVec<u32>,
-    renames: crate::GuardedVec<Rename>,
+    edges: alloc::vec::Vec<ThreadedEdge>,
+    promotions: alloc::vec::Vec<Promotion>,
+    hoisted: alloc::vec::Vec<u32>,
+    renames: alloc::vec::Vec<Rename>,
 }
 
 /// A use of an original parameter that now reads a promoted definition.
@@ -3288,8 +3288,8 @@ fn plan_block_threading(
         }
     }
 
-    let mut threaded = super::scratch_vec(0);
-    let mut hoisted = super::scratch_vec(0);
+    let mut threaded = alloc::vec::Vec::with_capacity(0);
+    let mut hoisted = alloc::vec::Vec::with_capacity(0);
 
     for &edge in in_edges {
         if edge.pred == m_block {
@@ -3361,9 +3361,9 @@ fn plan_block_threading(
         return Some(BlockPlan {
             m_block,
             edges: threaded,
-            promotions: super::scratch_vec(0),
+            promotions: alloc::vec::Vec::with_capacity(0),
             hoisted,
-            renames: super::scratch_vec(0),
+            renames: alloc::vec::Vec::with_capacity(0),
         });
     }
 
@@ -3377,14 +3377,14 @@ fn plan_block_threading(
     // A threaded entry into s bypasses M for every use in s's dominator
     // subtree. Index the union of these subtrees in DFS order, separately
     // for parameters (only targets that cannot accept a promoted value).
-    let mut targets = super::scratch_vec(0);
+    let mut targets = alloc::vec::Vec::with_capacity(0);
     for te in threaded.iter() {
         if cfg.is_dom(te.target.block, m_block) && !cfg.is_dom(te.pred, m_block) {
             targets.push(te.target.block);
         }
     }
     targets.sort_unstable_by_key(|&s| cfg.inner.dom_tin(s));
-    let mut roots = super::scratch_vec(0);
+    let mut roots = alloc::vec::Vec::with_capacity(0);
     for (is_param, defs) in [(false, params.end..term), (true, params.clone())] {
         roots.clear();
         for &s in targets.iter() {
@@ -3443,8 +3443,8 @@ fn plan_block_threading(
 fn plan_block_with_dom_post(
     analysis: &ThreadAnalysis<'_, '_>,
     m_block: u32,
-    threaded: crate::GuardedVec<ThreadedEdge>,
-    mut hoisted: crate::GuardedVec<u32>,
+    threaded: alloc::vec::Vec<ThreadedEdge>,
+    mut hoisted: alloc::vec::Vec<u32>,
     scratch: &PostScratch,
 ) -> Option<BlockPlan> {
     let (view, cfg, cross) = (analysis.view, analysis.cfg, analysis.cross);
@@ -3454,10 +3454,10 @@ fn plan_block_with_dom_post(
     let q_nodes = scratch.local_to_block.len();
     let m_local: u32 = 1;
 
-    let mut in_need = crate::simplify::scratch_filled(q_nodes, false);
-    let mut need_list = super::scratch_vec(0);
-    let mut renames = super::scratch_vec(0);
-    let mut promotions = super::scratch_vec(0);
+    let mut in_need = alloc::vec![false; q_nodes];
+    let mut need_list = alloc::vec::Vec::with_capacity(0);
+    let mut renames = alloc::vec::Vec::with_capacity(0);
+    let mut promotions = alloc::vec::Vec::with_capacity(0);
 
     // Helper closure for computing `Need(inst)` in local `Q` indices and checking whether any
     // reachable threaded edge enters `Need(inst)`.
@@ -3646,8 +3646,8 @@ fn apply_round(view: &View<'_>, round: &Round<'_>) -> Result<Func, SimplifyError
     func.locs.reserve(total_virtual);
 
     // Virtual value map: `[0..len]` for original instructions, `[len..len + promotions.len()]` for promoted params.
-    let mut full_map = crate::simplify::scratch_filled(total_virtual, NONE);
-    let mut fixups = super::scratch_vec(len);
+    let mut full_map = alloc::vec![NONE; total_virtual];
+    let mut fixups = alloc::vec::Vec::with_capacity(len);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -4008,7 +4008,7 @@ pub fn thread_jumps(view: View<'_>) -> Result<Func, SimplifyError> {
 
         // Phase 1: direct terminator folding for any reachable block whose `Br` or `Switch`
         // outcome is statically decided by `global_vals` or dominating single-edge branch facts.
-        let mut fold_jumps = crate::simplify::scratch_filled(v.len(), NONE);
+        let mut fold_jumps = alloc::vec![NONE; v.len()];
         let mut any_fold = false;
         for &b in cfg.inner.rpo.iter() {
             let term = v.terminator(Block(b));
@@ -4060,11 +4060,11 @@ pub fn thread_jumps(view: View<'_>) -> Result<Func, SimplifyError> {
         let mut round_edges = { alloc::vec::Vec::new() };
         let mut round_promos = { alloc::vec::Vec::new() };
         let mut round_hoisted = { alloc::vec::Vec::new() };
-        let mut round_renames = super::scratch_vec(0);
+        let mut round_renames = alloc::vec::Vec::with_capacity(0);
         let analysis =
             ThreadAnalysis { view: &v, cfg: &cfg, cross: &cross, global_vals: &global_vals };
-        let mut claimed_m = crate::simplify::scratch_filled(blocks, false);
-        let mut claimed_ep = crate::simplify::scratch_filled(blocks, false);
+        let mut claimed_m = alloc::vec![false; blocks];
+        let mut claimed_ep = alloc::vec![false; blocks];
 
         // Bottom-up walk so nested multi-level Switch chains (B0 -> B1 -> Body) thread inner B1
         // before outer B0, collapsing cross-block payload uses cleanly in consecutive rounds.
@@ -6131,7 +6131,7 @@ mod tests {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
-            let mut blks = crate::simplify::scratch_vec(CHAIN_BLOCKS);
+            let mut blks = alloc::vec::Vec::with_capacity(CHAIN_BLOCKS);
             for _ in 0..CHAIN_BLOCKS {
                 {
                     blks.push(b.create_block(BlockKind::Normal))
@@ -6173,7 +6173,7 @@ mod tests {
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
 
-            let mut blks = crate::simplify::scratch_vec(TOTAL_NODES);
+            let mut blks = alloc::vec::Vec::with_capacity(TOTAL_NODES);
             for _ in 0..TOTAL_NODES {
                 {
                     blks.push(b.create_block(BlockKind::Normal))

@@ -136,13 +136,13 @@ struct PipelinePlan<'a> {
     exit_args: &'a [u32],
     /// `HeaderBody` header parameter positions directly used outside the loop (promoted to
     /// new `Op::Param`s on `exit` when `exit` has `header` as its sole predecessor).
-    promoted_header_params: crate::GuardedVec<usize>,
+    promoted_header_params: alloc::vec::Vec<usize>,
     /// Ordered Stage-0 instructions (pure address computation + `stage0_loads`).
-    stage0_insts: crate::GuardedVec<u32>,
+    stage0_insts: alloc::vec::Vec<u32>,
     /// Ordered Stage-0 `Op::Load` instruction indices whose results cross from Stage 0 to Stage 1.
-    stage0_loads: crate::GuardedVec<u32>,
+    stage0_loads: alloc::vec::Vec<u32>,
     /// Ordered Stage-1 instructions (compute, reductions and remaining memory accesses).
-    stage1_insts: crate::GuardedVec<u32>,
+    stage1_insts: alloc::vec::Vec<u32>,
     res_mii: u32,
     rec_mii: u32,
 }
@@ -263,7 +263,7 @@ fn estimate_kernel_register_pressure(
             return (0, 0);
         }
         let mut positions = Map::with_capacity_and_hasher(n, FixedState::default());
-        let mut last_use = crate::simplify::scratch_filled(n, 0usize);
+        let mut last_use = alloc::vec![0usize; n];
         for (pos, &inst) in insts.iter().enumerate() {
             let _ = positions.insert(inst, pos);
             set_at(&mut last_use, pos, pos);
@@ -285,7 +285,7 @@ fn estimate_kernel_register_pressure(
 
         // Closed intervals: count a definition before retiring every last use
         // at that same instruction. Stage-0 loads already count in the base.
-        let mut ends = crate::simplify::scratch_filled(n, (0u32, 0u32));
+        let mut ends = alloc::vec![(0u32, 0u32); n];
         let (mut live_g, mut live_f) = (0u32, 0u32);
         let (mut peak_g, mut peak_f) = (0u32, 0u32);
         for (pos, &inst) in insts.iter().enumerate() {
@@ -333,7 +333,7 @@ fn find_pipelinable_loop<'a>(
     // A definition can have at most one other user block inside either loop
     // shape. Record the extrema of all nonlocal users, including edge args.
     // Two distinct user blocks already prove escape, even in non-RPO layout.
-    let mut users = crate::simplify::scratch_filled(len, (NONE, 0u32));
+    let mut users = alloc::vec![(NONE, 0u32); len];
     for inst in 0..len {
         let block = at(&inst_block, inst);
         for_each_use(view, inst, |v| {
@@ -662,7 +662,7 @@ fn find_pipelinable_loop<'a>(
         // so neither a store nor an unstaged load can move behind a later load.
         let body = body_start..body_end;
         let mut is_pure_iv_addr = [false; MAX_BODY_INSTS];
-        let mut stage0_loads = super::scratch_vec::<u32>(0);
+        let mut stage0_loads = alloc::vec::Vec::<u32>::with_capacity(0);
         for inst in body_start..body_end {
             let op = view.op(inst);
             if op == Op::Load {
@@ -726,7 +726,7 @@ fn find_pipelinable_loop<'a>(
 
         // Check external uses of loop-defined values (outside `header` and `body_block`).
         let mut bad_escape = false;
-        let mut promoted_header_params = super::scratch_vec::<usize>(0);
+        let mut promoted_header_params = alloc::vec::Vec::<usize>::with_capacity(0);
         let mut in_stage1 = [false; MAX_BODY_INSTS];
         let can_promote = preds.get(to_idx(exit_block)) == Some(&[header]) && exit_block > header;
         // Visit each definition once. The only non-parameter header value in
@@ -832,8 +832,8 @@ fn find_pipelinable_loop<'a>(
             });
         }
 
-        let mut stage0_insts = super::scratch_vec::<u32>(0);
-        let mut stage1_insts = super::scratch_vec::<u32>(0);
+        let mut stage0_insts = alloc::vec::Vec::<u32>::with_capacity(0);
+        let mut stage1_insts = alloc::vec::Vec::<u32>::with_capacity(0);
         for inst in body_start..body_end {
             if at(&in_stage0, inst - body_start) {
                 {
@@ -1036,7 +1036,7 @@ fn pipeline_one_loop(
     // Assign new block numbers deterministically.
     // `HeaderBody`: replaces `(header, body)` with `(guard, prologue, kernel, epilogue)`.
     // `SingleBlock`: replaces `(header)` with `(prologue, kernel, epilogue)`.
-    let mut blk_map = crate::simplify::scratch_filled(blocks, NONE);
+    let mut blk_map = alloc::vec![NONE; blocks];
     let mut next_blk = 0u32;
     let mut guard_blk = NONE;
     let mut prologue_blk = NONE;
@@ -1080,8 +1080,8 @@ fn pipeline_one_loop(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = crate::simplify::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b_u32 = to_u32(b);
@@ -1167,7 +1167,7 @@ fn pipeline_one_loop(
                 func.block_kinds.push(BlockKind::Normal.to_byte());
                 let has_any =
                     push_icmp_emit(&mut func, IntCond::Ult, iv_init_emit, bound_emit, &mut fixups);
-                let mut g_exit_args = super::scratch_vec(exit_count);
+                let mut g_exit_args = alloc::vec::Vec::with_capacity(exit_count);
                 for &ea in plan.exit_args {
                     let ei = to_idx(ea);
                     if ei >= h_params.start && ei < h_params.end {
@@ -1201,9 +1201,9 @@ fn pipeline_one_loop(
             //    then branches to `kernel` (if `>= 2` iterations) or `epilogue` (`n == 1`).
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut pro_map = crate::guard_vec({ val_map.clone() });
+            let mut pro_map = { val_map.clone() };
             let mut pro_aliases = { alloc::vec::Vec::new() };
-            let mut pro_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+            let mut pro_fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
             for pos in 0..plan.pre_args.len() {
                 let pa = at(plan.pre_args, pos);
                 let mapped_pa = at(&val_map, to_idx(pa));
@@ -1288,7 +1288,7 @@ fn pipeline_one_loop(
             let i_next = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, i_k, k1);
 
             // Emit Stage 1 for iteration `i_k` consuming prefetched `k_loaded`.
-            let mut s1_map = crate::guard_vec({ val_map.clone() });
+            let mut s1_map = { val_map.clone() };
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut s1_map, h_params.start + pos, at(&k_params, pos));
             }
@@ -1305,7 +1305,7 @@ fn pipeline_one_loop(
                 .rposition(|&i| matches!(view.op(to_idx(i)), Op::Load | Op::Store))
                 .map_or(0, |pos| pos + 1);
             let (prefix, suffix) = plan.stage1_insts.split_at(split);
-            let mut s0_map = crate::guard_vec({ val_map.clone() });
+            let mut s0_map = { val_map.clone() };
             set_at(&mut s0_map, to_idx(plan.iv_inst), i_next);
             for (insts, stage0) in
                 [(prefix, false), (plan.stage0_insts.as_slice(), true), (suffix, false)]
@@ -1388,7 +1388,7 @@ fn pipeline_one_loop(
                 ek1,
             );
 
-            let mut e_map = crate::guard_vec({ val_map.clone() });
+            let mut e_map = { val_map.clone() };
             for pos in 0..plan.pre_args.len() {
                 set_at(&mut e_map, h_params.start + pos, at(&e_params, pos));
             }
@@ -1409,7 +1409,7 @@ fn pipeline_one_loop(
                 set_at(&mut e_map, si, mapped);
             }
 
-            let mut epi_exit_args = super::scratch_vec(exit_count);
+            let mut epi_exit_args = alloc::vec::Vec::with_capacity(exit_count);
             match plan.shape {
                 LoopShape::HeaderBody { .. } => {
                     for &ea in plan.exit_args {

@@ -1102,7 +1102,7 @@ impl<S: Sink> Builder<S> {
             return SigId(0);
         };
         let _unused = self.tables.sig_params.allocator().clone();
-        let mut recs = crate::scratch_vec(usize::from(n_params) + usize::from(n_rets));
+        let mut recs = alloc::vec::Vec::with_capacity(usize::from(n_params) + usize::from(n_rets));
         for param in params.iter().chain(rets) {
             let facts = self.facts(param.facts);
             recs.push(ParamRec {
@@ -1605,8 +1605,8 @@ impl<S: Sink> Builder<S> {
         write(&mut words);
         if let Some(error) = words.error {
             let Words { extra, fixups, .. } = words;
-            extra.free();
-            fixups.free();
+            drop(extra);
+            drop(fixups);
             self.fail(error);
             return value;
         }
@@ -1648,7 +1648,7 @@ impl<S: Sink> Builder<S> {
             [ret] => Ty(ret.ty),
             rets => {
                 let _unused = self.tables.allocator().clone();
-                let mut tys = crate::scratch_vec(rets.len());
+                let mut tys = alloc::vec::Vec::with_capacity(rets.len());
                 for ret in rets {
                     tys.push(Ty(ret.ty));
                 }
@@ -2456,7 +2456,7 @@ const INLINE_FIXUP_CAP: usize = 8;
 /// Only one representation owns the initialized prefix, even after a spill.
 enum WordBuf<const N: usize> {
     Inline(arrayvec::ArrayVec<u32, N>),
-    Spill(crate::GuardedVec<u32>),
+    Spill(alloc::vec::Vec<u32>),
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -2465,13 +2465,6 @@ const _: () = assert!(core::mem::size_of::<WordBuf<INLINE_EXTRA_CAP>>() <= 144);
 const _: () = assert!(core::mem::size_of::<WordBuf<INLINE_FIXUP_CAP>>() <= 48);
 
 impl<const N: usize> WordBuf<N> {
-    fn free(self) {
-        match self {
-            Self::Inline(_) => {}
-            Self::Spill(words) => words.free(),
-        }
-    }
-
     #[inline]
     fn as_slice(&self) -> &[u32] {
         match self {
@@ -2485,10 +2478,10 @@ impl<const N: usize> WordBuf<N> {
         match self {
             Self::Inline(words) => {
                 if let Err(value) = words.try_push(word) {
-                    let mut spill = crate::scratch_vec(N * 2);
+                    let mut spill = alloc::vec::Vec::with_capacity(N * 2);
                     spill.extend_from_slice(words.as_slice());
                     spill.push(value.element());
-                    core::mem::replace(self, Self::Spill(spill)).free();
+                    drop(core::mem::replace(self, Self::Spill(spill)));
                 }
             }
             Self::Spill(words) => words.push(word),

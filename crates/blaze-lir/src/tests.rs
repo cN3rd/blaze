@@ -250,7 +250,7 @@ impl<S: DefaultSink> Gen<S> {
             crate::ty::Form::Vector => {
                 let n = crate::index(ty.const_words());
                 let bits = ty.bits(self.b.ptr_bits());
-                let mut words = crate::guard_filled(n, seed);
+                let mut words = alloc::vec![seed; n];
                 let spare = 32 * ty.const_words() - bits;
                 if spare > 0 {
                     words[n - 1] &= u32::MAX >> spare;

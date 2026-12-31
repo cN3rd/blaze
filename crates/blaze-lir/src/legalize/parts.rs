@@ -42,9 +42,7 @@ fn partition(target: &dyn VectorTarget, ty: Ty) -> Ty {
 impl Out<'_, '_> {
     pub(super) fn plan(&mut self, target: &dyn VectorTarget) -> Result<(), LegalizeError> {
         let view = self.view;
-        self.parts
-            .try_reserve_exact(view.len())
-            .map_err(|cause| LegalizeError::allocation("vector partition plan", cause))?;
+        self.parts.reserve_exact(view.len());
         // Borrow the empty output type column to query the actual selector with
         // candidate operand AND result types. No speculative instructions or copies.
         for &bits in view.tys {

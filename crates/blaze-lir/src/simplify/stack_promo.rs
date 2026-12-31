@@ -129,7 +129,7 @@ fn analyze(
     // Every block on a cycle lies in the RPO interval of a retreating
     // edge. Overestimate those intervals even for irreducible control flow.
     // Confine a loan created there to its defining block, including its free.
-    let mut cyclic = super::scratch_filled(view.blocks(), false);
+    let mut cyclic = alloc::vec![false; view.blocks()];
     let mut earliest = NONE;
     for &block in cfg.rpo.iter().rev() {
         let rank = cfg.rpo_num(block);
@@ -446,7 +446,7 @@ pub fn stack_promo(
     let invalid =
         |inst| SimplifyError::Refused { inst, what: "stack promotion index outside its column" };
     let mut stats = StackPromoStats::default();
-    let mut edits = super::scratch_filled(view.len(), Edit::Keep);
+    let mut edits = alloc::vec![Edit::Keep; view.len()];
     for (inst, slot) in edits.iter_mut().enumerate() {
         if view.op(inst) != Op::Call {
             continue;
@@ -513,7 +513,7 @@ pub fn stack_promo(
     }
 
     let cfg = CfgAnalysis::build(&view);
-    let mut refused = super::scratch_filled(view.len(), Refusal::None);
+    let mut refused = alloc::vec![Refusal::None; view.len()];
     analyze(&view, &cfg, &edits, &mut refused).ok_or_else(|| invalid(0))?;
     // A parked coroutine needs frame storage. Naked functions have no prologue.
     let no_slot = view.has_suspend() || view.head.attrs & FnAttrs::NAKED != 0;
@@ -535,7 +535,7 @@ pub fn stack_promo(
 
     // Number results first, including the three extra instructions for
     // zeroed allocations. This also handles forward operand references.
-    let mut values = super::scratch_filled(view.len(), NONE);
+    let mut values = alloc::vec![NONE; view.len()];
     let mut next = 0u32;
     for (inst, edit) in edits.iter_mut().enumerate() {
         let width =

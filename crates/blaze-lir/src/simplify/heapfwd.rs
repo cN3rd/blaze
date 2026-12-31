@@ -2,9 +2,6 @@
 //! Index all uses (including edge arguments) once, then prove source stability
 //! by walking backwards from reads to the most recent copy.
 
-use super::{scratch_filled, scratch_vec};
-use crate::{GuardedVec, guard_vec};
-
 use super::{
     SimplifyError,
     alias::provably_noalias_bases,
@@ -108,8 +105,8 @@ fn origins(
     cfg: &CfgAnalysis,
     incoming: &dce::Incoming,
     classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-) -> Option<GuardedVec<u32>> {
-    let mut root = scratch_filled(view.len(), NONE);
+) -> Option<alloc::vec::Vec<u32>> {
+    let mut root = alloc::vec![NONE; view.len()];
     for &b in &cfg.rpo {
         let block = view.block(Block(b));
         for i in block.clone() {
@@ -158,16 +155,16 @@ fn origins(
 // Prefix offsets also index partial blocks. Each interval contains just
 // the destinations requiring alias checks, or NONE for a hard barrier.
 struct Clobbers {
-    offsets: GuardedVec<u32>,
-    writes: GuardedVec<u32>,
+    offsets: alloc::vec::Vec<u32>,
+    writes: alloc::vec::Vec<u32>,
 }
 
 impl Clobbers {
     fn build(view: &View<'_>, classify: &impl Fn(u32, usize) -> HeapFwdCallRole) -> Option<Self> {
         let len = view.len().checked_add(1)?;
         core::alloc::Layout::array::<u32>(len).ok()?;
-        let mut offsets = scratch_vec(len);
-        let mut writes = scratch_vec(0);
+        let mut offsets = alloc::vec::Vec::with_capacity(len);
+        let mut writes = alloc::vec::Vec::with_capacity(0);
         for i in 0..view.len() {
             {
                 offsets.push(to_u32(writes.len()))
@@ -212,19 +209,19 @@ impl Clobbers {
 }
 
 struct Scratch {
-    reads: GuardedVec<usize>,
-    pending: GuardedVec<(u32, usize)>,
+    reads: alloc::vec::Vec<usize>,
+    pending: alloc::vec::Vec<(u32, usize)>,
     // The copy instruction is a unique generation. A later visit through
     // a successor may extend the checked prefix to the terminator.
-    checked: GuardedVec<(usize, usize)>,
+    checked: alloc::vec::Vec<(usize, usize)>,
     budget: usize,
 }
 
 // Kosaraju's second pass. Component ranks increase along all inter-component
 // edges, so an empty bypass upstream of the copy need never be searched.
-fn components(cfg: &CfgAnalysis) -> Option<GuardedVec<u32>> {
-    let mut rank = scratch_filled(cfg.blocks, NONE);
-    let mut work = scratch_vec(0);
+fn components(cfg: &CfgAnalysis) -> Option<alloc::vec::Vec<u32>> {
+    let mut rank = alloc::vec![NONE; cfg.blocks];
+    let mut work = alloc::vec::Vec::with_capacity(0);
     for &b in &cfg.rpo {
         if *rank.get(to_idx(b))? != NONE {
             continue;
@@ -251,10 +248,10 @@ fn components(cfg: &CfgAnalysis) -> Option<GuardedVec<u32>> {
 struct Analysis<'a> {
     view: View<'a>,
     cfg: CfgAnalysis,
-    owner: GuardedVec<u32>,
-    root: GuardedVec<u32>,
+    owner: alloc::vec::Vec<u32>,
+    root: alloc::vec::Vec<u32>,
     clobbers: Clobbers,
-    component: GuardedVec<u32>,
+    component: alloc::vec::Vec<u32>,
 }
 
 impl Analysis<'_> {
@@ -263,15 +260,15 @@ impl Analysis<'_> {
     fn alternates(
         &self,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-    ) -> Option<GuardedVec<Alternate>> {
+    ) -> Option<alloc::vec::Vec<Alternate>> {
         let view = &self.view;
-        let mut alt = scratch_filled(view.len(), Alternate::None);
+        let mut alt = alloc::vec![Alternate::None; view.len()];
         // Check each argument once, even on a switch carrying many distinct
         // allocations. An unresolved join is an escape for its incoming roots.
         // Scope each zero fact to the subtree reached solely through that
         // branch. Nested proofs of the same fact are counted independently.
-        let mut zeros = scratch_filled(view.len(), 0usize);
-        let mut work = scratch_vec(0);
+        let mut zeros = alloc::vec![0usize; view.len()];
+        let mut work = alloc::vec::Vec::with_capacity(0);
         for bi in 0..view.blocks() {
             if bi == 0 || !self.cfg.is_reachable(to_u32(bi)) {
                 {
@@ -689,8 +686,8 @@ pub fn forward_readonly_heap_clones(
         return Ok(HeapFwdOutput { func: view.to_func_in(), stats });
     }
     let cfg = CfgAnalysis::build(&view);
-    let block_kept = scratch_filled(view.blocks(), true);
-    let jump = scratch_filled(view.len(), NONE);
+    let block_kept = alloc::vec![true; view.blocks()];
+    let jump = alloc::vec![NONE; view.len()];
     let incoming = dce::incoming(&view, &block_kept, &jump)?;
     let invalid =
         || SimplifyError::Refused { inst: 0, what: "invalid heap forwarding table index" };
@@ -708,12 +705,12 @@ pub fn forward_readonly_heap_clones(
     };
     let alternates = analysis.alternates(&classify_call).ok_or_else(invalid)?;
     let n = view.len();
-    let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32);
-    let mut users = scratch_vec(0);
+    let mut offsets = alloc::vec![0u32; n.checked_add(1).ok_or_else(invalid)?];
+    let mut users = alloc::vec::Vec::with_capacity(0);
     let valid = core::cell::Cell::new(true);
     let complete = build_csr::<usize, _>(
         &mut offsets,
-        &mut *users,
+        &mut users,
         |v, len| v.resize(len, 0usize),
         |emit| {
             for i in 0..n {
@@ -738,13 +735,13 @@ pub fn forward_readonly_heap_clones(
         users.get(to_idx(lo)..to_idx(hi)).ok_or_else(invalid)
     };
     let mut scratch = Scratch {
-        reads: scratch_vec(0),
-        pending: scratch_vec(0),
-        checked: scratch_filled(view.blocks(), (usize::MAX, 0usize)),
+        reads: alloc::vec::Vec::with_capacity(0),
+        pending: alloc::vec::Vec::with_capacity(0),
+        checked: alloc::vec![(usize::MAX, 0usize); view.blocks()],
         budget: n.saturating_add(analysis.cfg.pred_data.len()).saturating_mul(8),
     };
-    let mut source = scratch_filled(n, NONE);
-    let mut unique = scratch_vec(0);
+    let mut source = alloc::vec![NONE; n];
+    let mut unique = alloc::vec::Vec::with_capacity(0);
     for (p, &r) in analysis.root.iter().enumerate() {
         if r != to_u32(p) {
             continue;
@@ -768,7 +765,7 @@ pub fn forward_readonly_heap_clones(
 
     // DCE numbers the kept instructions before rewriting. Dropping a joined
     // parameter drops the corresponding argument on every incoming edge.
-    let mut stands = scratch_vec(n);
+    let mut stands = alloc::vec::Vec::with_capacity(n);
     for value in 0..to_u32(n) {
         {
             stands.push(value)
@@ -776,16 +773,16 @@ pub fn forward_readonly_heap_clones(
     }
     let mut edit = Edit {
         block_kept,
-        inst_kept: scratch_filled(n, true),
+        inst_kept: alloc::vec![true; n],
         stands,
-        constant: scratch_filled(n, None),
+        constant: alloc::vec![None; n],
         jump,
-        devirt: scratch_filled(n, NONE),
-        merge_next: scratch_vec(0),
-        fma_fuse: scratch_vec(0),
-        flags_and: scratch_filled(n, u8::MAX),
+        devirt: alloc::vec![NONE; n],
+        merge_next: alloc::vec::Vec::with_capacity(0),
+        fma_fuse: alloc::vec::Vec::with_capacity(0),
+        flags_and: alloc::vec![u8::MAX; n],
     };
-    let mut attrs = guard_vec({ <[_]>::to_vec(view.attrs) });
+    let mut attrs = { <[_]>::to_vec(view.attrs) };
     for (i, &r) in analysis.root.iter().enumerate() {
         if r == NONE || *source.get(to_idx(r)).ok_or_else(invalid)? == NONE {
             continue;

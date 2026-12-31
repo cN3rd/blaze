@@ -2075,18 +2075,6 @@ fn legalize_error(tier: TierName, error: LegalizeError) -> TierError {
         LegalizeError::Full { table: TableFailure::Limit(what) } => {
             TierError::TooLarge { tier, what }
         }
-        // Both per-instruction tables are reserved before emitting the first instruction.
-        LegalizeError::Full { table: TableFailure::Allocation { table, cause } } => {
-            TierError::Pass {
-                tier,
-                pass: "legalize_for",
-                error: SimplifyError::Build(blaze_lir::BuildError::Allocation {
-                    inst: 0,
-                    table,
-                    cause,
-                }),
-            }
-        }
         LegalizeError::Verify(why) => {
             TierError::PassBrokeVerify { tier, pass: "legalize_for", why }
         }

@@ -17,7 +17,7 @@ use core::convert::Infallible;
 use core::fmt;
 use core::{hash::BuildHasher, hash::Hash, hash::Hasher};
 
-use crate::{GuardedVec, guard_filled, guard_vec, index, scratch_vec};
+use crate::index;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -283,15 +283,13 @@ fn inline_as(
     let mut summaries: Map<BodyId, FnSummary, FixedState> = new_map();
     let (nodes, children) = plan_trivial(view, root, bodies, bound, &mut summaries)?;
     let (func, _imported) = emit(&nodes, &children, bodies, false)?;
-    let mut read = guard_vec(alloc::vec::Vec::new());
+    let mut read = alloc::vec::Vec::new();
     let count = nodes.len().saturating_sub(1);
-    read.try_reserve_exact(count).map_err(|cause| {
-        InlineError::Build(BuildError::Allocation { inst: 0, table: "inlined body IDs", cause })
-    })?;
-    read.extend_from_iter(nodes.iter().skip(1).map(|node| node.id));
+    read.reserve_exact(count);
+    read.extend(nodes.iter().skip(1).map(|node| node.id));
     read.sort_unstable();
     read.dedup();
-    Ok(Inlined { func, read: read.into_inner() })
+    Ok(Inlined { func, read: read })
 }
 
 /// PGO + cost-model priority inliner: splices sites into `view` (body `root`) using `weights`
@@ -593,7 +591,7 @@ fn closed_with(
 /// `blaze-emit`'s cleanup-call rule (a plain `Op::Call` inside cleanup aborts on panic rather
 /// than unwinding to an outer handler). Returns an empty vector when `view` has no cleanup or
 /// terminate blocks (fast path: zero allocation).
-fn cleanup_blocks(view: View<'_>) -> Result<GuardedVec<bool>, InlineError> {
+fn cleanup_blocks(view: View<'_>) -> Result<alloc::vec::Vec<bool>, InlineError> {
     let blocks = view.blocks();
     let mut any = false;
     for b in 0..blocks {
@@ -604,10 +602,10 @@ fn cleanup_blocks(view: View<'_>) -> Result<GuardedVec<bool>, InlineError> {
         }
     }
     if !any {
-        return Ok(guard_vec(alloc::vec::Vec::new()));
+        return Ok(alloc::vec::Vec::new());
     }
-    let mut is_cleanup = guard_filled(blocks, false);
-    let mut todo = guard_vec(alloc::vec::Vec::new());
+    let mut is_cleanup = alloc::vec![false; blocks];
+    let mut todo = alloc::vec::Vec::new();
     for b in 0..blocks {
         let b_u32 = row(b, "cleanup blocks")?;
         if matches!(view.block_kind(Block(b_u32)), BlockKind::Cleanup | BlockKind::Terminate) {
@@ -755,8 +753,8 @@ fn residual_eh_with(
 /// A spliced multi-return has scalar continuation parameters and no whole
 /// value. Index non-projection uses once per caller, even for forward uses.
 /// Verification checks each projection index against the source members.
-fn unprojected_uses(view: View<'_>) -> GuardedVec<bool> {
-    let mut used = guard_filled(view.len(), false);
+fn unprojected_uses(view: View<'_>) -> alloc::vec::Vec<bool> {
+    let mut used = alloc::vec![false; view.len()];
     for at in 0..view.len() {
         if view.op(at) != Op::Project {
             let mut missing = false;
@@ -993,7 +991,7 @@ fn candidate_trivial<'v>(
     bodies: &'v dyn Bodies,
     bound: Bound,
     used: u64,
-    unprojected: &mut Option<GuardedVec<bool>>,
+    unprojected: &mut Option<alloc::vec::Vec<bool>>,
     summaries: &mut Map<BodyId, FnSummary, FixedState>,
 ) -> Result<Option<(BodyId, View<'v>, FnSummary)>, InlineError> {
     let Ok(n_idx) = usize::try_from(n) else {
@@ -1053,9 +1051,9 @@ fn plan_trivial<'v>(
     bodies: &'v dyn Bodies,
     bound: Bound,
     summaries: &mut Map<BodyId, FnSummary, FixedState>,
-) -> Result<(GuardedVec<Node<'v>>, Map<(u32, usize), u32, FixedState>), InlineError> {
+) -> Result<(alloc::vec::Vec<Node<'v>>, Map<(u32, usize), u32, FixedState>), InlineError> {
     verify::verify_in(view).map_err(InlineError::Verify)?;
-    let mut nodes = guard_vec(alloc::vec::Vec::new());
+    let mut nodes = alloc::vec::Vec::new();
     let mut children: Map<(u32, usize), u32, FixedState> = new_map();
     nodes.push(Node {
         id: root,
@@ -1069,7 +1067,7 @@ fn plan_trivial<'v>(
         in_cleanup: false,
     });
     // Only non-root frames have a callee summary, needed once when that frame closes.
-    let mut stack = guard_vec(alloc::vec::Vec::new());
+    let mut stack = alloc::vec::Vec::new();
     stack.push((0u32, 0usize, None, cleanup_blocks(view)?, None));
     let mut used = 0u64;
     while let Some(top) = stack.last_mut() {
@@ -1154,16 +1152,16 @@ struct BlockLoop {
 
 /// Compute natural loop depth and co-execution runs on the original CFG. Planning
 /// precedes emission, so splitting a block for a splice cannot split its run.
-fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, InlineError> {
+fn block_loops(view: View<'_>, inherited: u8) -> Result<alloc::vec::Vec<BlockLoop>, InlineError> {
     let blocks = view.blocks();
-    let mut loops = guard_filled(blocks, BlockLoop { depth: inherited, run: 0 });
+    let mut loops = alloc::vec![BlockLoop { depth: inherited, run: 0 }; blocks];
     if blocks <= 1 {
         return Ok(loops);
     }
     let invalid = || InlineError::Refused { inst: 0, what: "invalid inline loop graph" };
     let offsets = blocks.checked_add(1).ok_or_else(invalid)?;
-    let mut edges = guard_vec(alloc::vec::Vec::new());
-    let mut succ_starts = scratch_vec(offsets);
+    let mut edges = alloc::vec::Vec::new();
+    let mut succ_starts = alloc::vec::Vec::with_capacity(offsets);
     let mut any_back = false;
     for (b, info) in loops.iter_mut().enumerate() {
         let source = row(b, "inline loop blocks")?;
@@ -1186,7 +1184,7 @@ fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, I
     }
 
     // Build reverse adjacency (predecessors) in CSR.
-    let mut pred_starts = guard_filled(offsets, 0usize);
+    let mut pred_starts = alloc::vec![0usize; offsets];
     for &(_, to) in edges.iter() {
         *pred_starts.get_mut(index(to) + 1).ok_or_else(invalid)? += 1;
     }
@@ -1195,8 +1193,8 @@ fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, I
         total = total.checked_add(*count).ok_or_else(invalid)?;
         *count = total;
     }
-    let mut pred_fill = guard_filled(blocks, 0usize);
-    let mut preds = guard_filled(edges.len(), 0u32);
+    let mut pred_fill = alloc::vec![0usize; blocks];
+    let mut preds = alloc::vec![0u32; edges.len()];
     for &(from, to) in edges.iter() {
         let t = index(to);
         let fill = pred_fill.get_mut(t).ok_or_else(invalid)?;
@@ -1206,9 +1204,9 @@ fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, I
     }
 
     // Iterative DFS from block 0 to find back-edges `(u -> h)` where `h` is on stack.
-    let mut state = guard_filled(blocks, 0u8); // 0=unvisited, 1=on-stack, 2=done
-    let mut dfs = scratch_vec::<(u32, usize)>(blocks);
-    let mut back_edges = guard_vec(alloc::vec::Vec::new());
+    let mut state = alloc::vec![0u8; blocks]; // 0=unvisited, 1=on-stack, 2=done
+    let mut dfs = alloc::vec::Vec::<(u32, usize)>::with_capacity(blocks);
+    let mut back_edges = alloc::vec::Vec::new();
     *state.first_mut().ok_or_else(invalid)? = 1;
     dfs.push((0, 0));
     while let Some(top) = dfs.last_mut() {
@@ -1245,7 +1243,7 @@ fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, I
 
     // Group back-edges by header `h` (sorted deterministically) and mark each natural loop once.
     back_edges.sort_unstable_by_key(|&(u, h)| (h, u));
-    let mut seen_stamp = guard_filled(blocks, 0u32);
+    let mut seen_stamp = alloc::vec![0u32; blocks];
     let mut mark = |block: u32, stamp: u32| -> Result<bool, InlineError> {
         let seen = seen_stamp.get_mut(index(block)).ok_or_else(invalid)?;
         if *seen == stamp {
@@ -1256,7 +1254,7 @@ fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, I
         info.depth = info.depth.saturating_add(1);
         Ok(true)
     };
-    let mut work = scratch_vec(blocks);
+    let mut work = alloc::vec::Vec::with_capacity(blocks);
     let mut pending = back_edges.iter().copied().peekable();
     while let Some(&(_, header)) = pending.peek() {
         let stamp = header.checked_add(1).ok_or_else(invalid)?;
@@ -1282,12 +1280,12 @@ fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, I
 
 /// Allocator-aware deterministic binary max-heap (zero global-heap allocations).
 struct MaxHeap<T> {
-    data: GuardedVec<T>,
+    data: alloc::vec::Vec<T>,
 }
 
 impl<T: Ord> MaxHeap<T> {
     fn new() -> Self {
-        Self { data: guard_vec(alloc::vec::Vec::new()) }
+        Self { data: alloc::vec::Vec::new() }
     }
 
     fn push(&mut self, item: T) {
@@ -1600,10 +1598,10 @@ fn plan_guided<'v>(
     policy: InlinePolicy,
     base: Option<&dyn SummaryLookup>,
     summaries: &mut Map<BodyId, FnSummary, FixedState>,
-) -> Result<(GuardedVec<Node<'v>>, Map<(u32, usize), u32, FixedState>), InlineError> {
+) -> Result<(alloc::vec::Vec<Node<'v>>, Map<(u32, usize), u32, FixedState>), InlineError> {
     verify::verify_in(view).map_err(InlineError::Verify)?;
-    let mut raw_nodes = guard_vec(alloc::vec::Vec::new());
-    let mut raw_summaries = guard_vec(alloc::vec::Vec::<Option<FnSummary>>::new());
+    let mut raw_nodes = alloc::vec::Vec::new();
+    let mut raw_summaries = alloc::vec::Vec::<Option<FnSummary>>::new();
     let mut raw_children: Map<(u32, usize), u32, FixedState> = new_map();
     raw_nodes.push(Node {
         id: root,
@@ -1757,9 +1755,9 @@ fn plan_guided<'v>(
         matches!(node.invoke_unwind_kind, Some(BlockKind::Catch | BlockKind::Terminate))
             || (node.invoke_unwind_kind.is_none() && node.in_cleanup)
     });
-    let mut alive = guard_filled(raw_nodes.len(), true);
+    let mut alive = alloc::vec![true; raw_nodes.len()];
     if (!policy.allow_external_refs || needs_eh_prune) && raw_nodes.len() > 1 {
-        let mut node_eh = guard_filled(raw_nodes.len(), ResidualEh::default());
+        let mut node_eh = alloc::vec![ResidualEh::default(); raw_nodes.len()];
         for i in (1..raw_nodes.len()).rev() {
             if !*alive.get(i).ok_or_else(invalid)? {
                 continue;
@@ -1809,9 +1807,9 @@ fn plan_guided<'v>(
 
     // Canonicalize surviving nodes into DFS preorder (children sorted by `site` ascending)
     // so `emit` visits every frame in exact layout order.
-    let mut adj = scratch_vec::<GuardedVec<(usize, u32)>>(raw_nodes.len());
+    let mut adj = alloc::vec::Vec::<alloc::vec::Vec<(usize, u32)>>::with_capacity(raw_nodes.len());
     for _ in 0..raw_nodes.len() {
-        adj.push(guard_vec(alloc::vec::Vec::new()));
+        adj.push(alloc::vec::Vec::new());
     }
     for i in 1..raw_nodes.len() {
         if *alive.get(i).ok_or_else(invalid)? {
@@ -1825,9 +1823,9 @@ fn plan_guided<'v>(
         list.sort_unstable_by_key(|&(site, _)| site);
     }
 
-    let mut ordered = scratch_vec(raw_nodes.len());
+    let mut ordered = alloc::vec::Vec::with_capacity(raw_nodes.len());
     let mut children: Map<(u32, usize), u32, FixedState> = new_map();
-    let mut stack = scratch_vec::<(u32, u32)>(raw_nodes.len());
+    let mut stack = alloc::vec::Vec::<(u32, u32)>::with_capacity(raw_nodes.len());
     // Stack holds `(raw_idx, new_parent_idx)`.
     stack.push((0, NONE));
     while let Some((raw_idx, new_parent)) = stack.pop() {
@@ -1879,12 +1877,12 @@ struct Frame {
     /// Whether this is the root, whose tables are the output's.
     root: bool,
     /// Per value of the body: its value here.
-    values: GuardedVec<u32>,
+    values: alloc::vec::Vec<u32>,
     /// Per block of the body: its block here.
-    blocks: GuardedVec<u32>,
+    blocks: alloc::vec::Vec<u32>,
     /// Per landing block split for inlined `Op::Resume` jumps: its `BlockKind::Cold` body block
     /// (empty when no `Op::Resume` targets any landing pad in this frame).
-    resume_bodies: GuardedVec<u32>,
+    resume_bodies: alloc::vec::Vec<u32>,
     /// The block the body's returns jump to.
     cont: u32,
     /// Continuation block parameters created for multi-return callees (`rets.len() >= 2`).
@@ -1896,9 +1894,9 @@ struct Frame {
     range_off: u32,
     mem_off: u32,
     /// Per row of the body's tables: its row here, [`NONE`] until first named.
-    refs: GuardedVec<u32>,
-    sigs: GuardedVec<u32>,
-    intrinsics: GuardedVec<u32>,
+    refs: alloc::vec::Vec<u32>,
+    sigs: alloc::vec::Vec<u32>,
+    intrinsics: alloc::vec::Vec<u32>,
 }
 
 /// Where the emission is in one frame: its body's block and next instruction.
@@ -1957,19 +1955,19 @@ struct Emit<'p, 'v, 'b> {
     bodies: &'b dyn Bodies,
     allow_external_refs: bool,
     out: Func,
-    frames: GuardedVec<Frame>,
+    frames: alloc::vec::Vec<Frame>,
     /// Per frame: cleanup/terminate-reachable block flags (empty if the body has no cleanup blocks).
-    frame_cleanup: GuardedVec<GuardedVec<bool>>,
+    frame_cleanup: alloc::vec::Vec<alloc::vec::Vec<bool>>,
     /// Per frame: enclosing unwind landing pad inherited from an ancestor `Op::Invoke` site.
-    frame_unwind: GuardedVec<Option<UnwindTarget>>,
+    frame_unwind: alloc::vec::Vec<Option<UnwindTarget>>,
     /// `(frame, block)` landing pads that must be split into `(landing -> Jump(cold_body))`
     /// because an inlined callee's `Op::Resume` jumps into them.
     needs_resume_body: Map<(u32, u32), (), FixedState>,
     /// Per frame: whether `needs_resume_body` names at least one landing block in that frame.
-    frame_needs_resume_body: GuardedVec<bool>,
-    fixups: GuardedVec<Fixup>,
+    frame_needs_resume_body: alloc::vec::Vec<bool>,
+    fixups: alloc::vec::Vec<Fixup>,
     /// Deferred `Op::Project(spliced_multi_ret_call, k)` aliases: `(frame, proj_inst, child_frame, ret_idx)`.
-    project_aliases: GuardedVec<(u32, usize, u32, u8)>,
+    project_aliases: alloc::vec::Vec<(u32, usize, u32, u8)>,
     /// O(1) interning tables for merged columns.
     compound_rows: Map<u64, u32, FixedState>,
     fact_rows: Map<ParamFactsRec, u32, FixedState>,
@@ -2188,7 +2186,7 @@ impl Emit<'_, '_, '_> {
         let len = usize::from(rec.params) + usize::from(rec.rets);
         let source = segment(view.sig_params, rec.first, len)
             .ok_or(missing(0, "invalid sig_params range"))?;
-        let mut params = scratch_vec(len);
+        let mut params = alloc::vec::Vec::with_capacity(len);
         for param in source {
             let mut param = *param;
             param.ty = self.ty(frame, Ty(param.ty))?.0;
@@ -2273,7 +2271,7 @@ impl Emit<'_, '_, '_> {
         frame: u32,
         reference: u32,
         inst: usize,
-        reloc_work: &mut GuardedVec<(usize, u32)>,
+        reloc_work: &mut alloc::vec::Vec<(usize, u32)>,
     ) -> Result<u32, InlineError> {
         if self.frames.get(index(frame)).ok_or(missing(0, "missing inline frame"))?.root {
             return Ok(reference);
@@ -2420,7 +2418,7 @@ impl Emit<'_, '_, '_> {
         if cached != NONE {
             return Ok(cached);
         }
-        let mut reloc_work = guard_vec(alloc::vec::Vec::new());
+        let mut reloc_work = alloc::vec::Vec::new();
         let top = self.resolve_ref_step(frame, reference, inst, &mut reloc_work)?;
         let mut cursor = 0;
         while let Some(&(out_reloc_idx, callee_target)) = reloc_work.get(cursor) {
@@ -2926,15 +2924,12 @@ impl Emit<'_, '_, '_> {
             .ok()
             .and_then(|ci| self.frame_needs_resume_body.get(ci).copied())
             .unwrap_or(false);
-        let resume_bodies = if needs_rb {
-            guard_filled(view.blocks(), NONE)
-        } else {
-            guard_vec(alloc::vec::Vec::new())
-        };
+        let resume_bodies =
+            if needs_rb { alloc::vec![NONE; view.blocks()] } else { alloc::vec::Vec::new() };
         self.frames.push(Frame {
             root: false,
-            values: guard_filled(view.len(), NONE),
-            blocks: guard_filled(view.blocks(), NONE),
+            values: alloc::vec![NONE; view.len()],
+            blocks: alloc::vec![NONE; view.blocks()],
             resume_bodies,
             cont: NONE,
             cont_params: [NONE; MAX_MULTI_RET],
@@ -2943,9 +2938,9 @@ impl Emit<'_, '_, '_> {
             span_off,
             range_off,
             mem_off,
-            refs: guard_filled(view.refs.len(), NONE),
-            sigs: guard_filled(view.sigs.len(), NONE),
-            intrinsics: guard_filled(view.intrinsics.len(), NONE),
+            refs: alloc::vec![NONE; view.refs.len()],
+            sigs: alloc::vec![NONE; view.sigs.len()],
+            intrinsics: alloc::vec![NONE; view.intrinsics.len()],
         });
         Ok(())
     }
@@ -3039,7 +3034,7 @@ impl Emit<'_, '_, '_> {
         // A loop can execute this splice again after SlotDead. Restore the
         // fresh frame's implicit entry lifetime before any callee access.
         if !body.slots.is_empty() && body.ops.contains(&Op::SlotDead.to_byte()) {
-            let mut reopened = guard_filled(body.slots.len(), false);
+            let mut reopened = alloc::vec![false; body.slots.len()];
             for inst in 0..body.len() {
                 if body.op(inst) == Op::SlotDead {
                     let slot = *body.data.get(inst).ok_or(missing(inst, "missing dead slot"))?;
@@ -3189,11 +3184,11 @@ fn emit(
     out.block_kinds.clear();
     // Precompute per-frame cleanup-path masks, inherited unwind landing pads, and which landing
     // pads require a split `BlockKind::Cold` body block for inlined `Op::Resume` jumps.
-    let mut frame_cleanup = scratch_vec(nodes.len());
+    let mut frame_cleanup = alloc::vec::Vec::with_capacity(nodes.len());
     for node in nodes {
         frame_cleanup.push(cleanup_blocks(node.view)?);
     }
-    let mut frame_unwind = scratch_vec::<Option<UnwindTarget>>(nodes.len());
+    let mut frame_unwind = alloc::vec::Vec::<Option<UnwindTarget>>::with_capacity(nodes.len());
     frame_unwind.push(None);
     for node in nodes.iter().skip(1) {
         let p = node.parent;
@@ -3212,7 +3207,7 @@ fn emit(
         frame_unwind.push(ut);
     }
     let mut needs_resume_body: Map<(u32, u32), (), FixedState> = new_map();
-    let mut frame_needs_resume_body = guard_filled(nodes.len(), false);
+    let mut frame_needs_resume_body = alloc::vec![false; nodes.len()];
     for (f_idx, node) in nodes.iter().enumerate().skip(1) {
         let Some(Some(ut)) = frame_unwind.get(f_idx).copied() else { continue };
         if (0..node.view.len()).any(|i| node.view.op(i) == Op::Resume) {
@@ -3225,9 +3220,9 @@ fn emit(
         }
     }
     let root_resume_bodies = if frame_needs_resume_body.first().copied().unwrap_or(false) {
-        guard_filled(view.blocks(), NONE)
+        alloc::vec![NONE; view.blocks()]
     } else {
-        guard_vec(alloc::vec::Vec::new())
+        alloc::vec::Vec::new()
     };
 
     let mut e = Emit {
@@ -3236,13 +3231,13 @@ fn emit(
         bodies,
         allow_external_refs,
         out,
-        frames: scratch_vec(nodes.len()),
+        frames: alloc::vec::Vec::with_capacity(nodes.len()),
         frame_cleanup,
         frame_unwind,
         needs_resume_body,
         frame_needs_resume_body,
-        fixups: guard_vec(alloc::vec::Vec::new()),
-        project_aliases: guard_vec(alloc::vec::Vec::new()),
+        fixups: alloc::vec::Vec::new(),
+        project_aliases: alloc::vec::Vec::new(),
         compound_rows: new_map(),
         fact_rows: new_map(),
         sig_rows: new_map(),
@@ -3257,8 +3252,8 @@ fn emit(
     e.seed_interners()?;
     e.frames.push(Frame {
         root: true,
-        values: guard_filled(view.len(), NONE),
-        blocks: guard_filled(view.blocks(), NONE),
+        values: alloc::vec![NONE; view.len()],
+        blocks: alloc::vec![NONE; view.blocks()],
         resume_bodies: root_resume_bodies,
         cont: NONE,
         cont_params: [NONE; MAX_MULTI_RET],
@@ -3267,11 +3262,11 @@ fn emit(
         span_off: 0,
         range_off: 0,
         mem_off: 0,
-        refs: guard_vec(alloc::vec::Vec::new()),
-        sigs: guard_vec(alloc::vec::Vec::new()),
-        intrinsics: guard_vec(alloc::vec::Vec::new()),
+        refs: alloc::vec::Vec::new(),
+        sigs: alloc::vec::Vec::new(),
+        intrinsics: alloc::vec::Vec::new(),
     });
-    let mut stack = guard_vec(alloc::vec::Vec::new());
+    let mut stack = alloc::vec::Vec::new();
     let at = e.body_block(0, 0)?;
     stack.push(Cursor { frame: 0, block: 0, at });
     while let Some(&cursor) = stack.last() {
@@ -3442,10 +3437,10 @@ fn emit(
 #[cfg(test)]
 mod tests {
     use super::{
-        Block, BlockKind, Bodies, BodyId, FnSummary, Func, GuardedVec, Inline, InlinePolicy,
-        MAX_CALLER_BLOCKS, MAX_CALLER_INSTS, NoWeights, Op, ParamFactsRec, ParamKind, RefId,
-        RefKind, SiteWeights, TINY_INSTS, TRIVIAL, Ty, Vec, View, block_of_inst, guard_vec,
-        inline_guided, inline_guided_with_cache, inline_trivial, new_map, verify,
+        Block, BlockKind, Bodies, BodyId, FnSummary, Func, Inline, InlinePolicy, MAX_CALLER_BLOCKS,
+        MAX_CALLER_INSTS, NoWeights, Op, ParamFactsRec, ParamKind, RefId, RefKind, SiteWeights,
+        TINY_INSTS, TRIVIAL, Ty, Vec, View, block_of_inst, inline_guided, inline_guided_with_cache,
+        inline_trivial, new_map, verify,
     };
     use crate::tests::{must_ok, must_ok_msg, must_some_msg};
     use crate::{
@@ -3462,8 +3457,8 @@ mod tests {
     }
 
     struct LocalBank {
-        bodies: GuardedVec<(BodyId, Func)>,
-        links: GuardedVec<(BodyId, RefId, BodyId)>,
+        bodies: alloc::vec::Vec<(BodyId, Func)>,
+        links: alloc::vec::Vec<(BodyId, RefId, BodyId)>,
     }
 
     impl Bodies for LocalBank {
@@ -3528,10 +3523,10 @@ mod tests {
         b.ret(&[value]);
         let caller = must_ok_msg(b.finish_checked(), "slot caller builds");
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), callee));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), target, body_id(2)));
         let bank = LocalBank { bodies, links };
         let guided = must_ok_msg(
@@ -3623,10 +3618,10 @@ mod tests {
             let _call = b.call(Flags::NONE, target, call_sig, &[src]);
             b.ret(&[]);
             let caller = must_ok_msg(b.finish_checked(), "memory caller builds");
-            let mut bodies = guard_vec(alloc::vec::Vec::new());
+            let mut bodies = alloc::vec::Vec::new();
             bodies.push((body_id(1), caller));
             bodies.push((body_id(2), callee));
-            let mut links = guard_vec(alloc::vec::Vec::new());
+            let mut links = alloc::vec::Vec::new();
             links.push((body_id(1), target, body_id(2)));
             let bank = LocalBank { bodies, links };
             let guided = must_ok_msg(
@@ -3735,11 +3730,11 @@ mod tests {
             b.ret(&[sum]);
             must_ok_msg(b.finish_checked(), "outer wrapper builds")
         };
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), wide_wrap));
         bodies.push((body_id(3), outer));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         links.push((body_id(3), RefId(0), body_id(1)));
         let bank = LocalBank { bodies, links };
@@ -3908,12 +3903,12 @@ mod tests {
             must_ok_msg(b.finish_checked(), "invoke_caller builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), min_fn));
         bodies.push((body_id(3), lt_fn));
         bodies.push((body_id(4), invoke_caller));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         links.push((body_id(2), RefId(0), body_id(3)));
         links.push((body_id(4), RefId(0), body_id(2)));
@@ -4032,10 +4027,10 @@ mod tests {
             must_ok_msg(b.finish_checked(), "caller builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), helper));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
 
@@ -4116,10 +4111,10 @@ mod tests {
             must_ok_msg(b.finish_checked(), "caller builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), callee));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
 
@@ -4205,11 +4200,11 @@ mod tests {
             must_ok_msg(b.finish_checked(), "top_a builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), top_a));
         bodies.push((body_id(2), mid_b));
         bodies.push((body_id(3), leaf_c));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         links.push((body_id(2), RefId(0), body_id(3)));
         let bank = LocalBank { bodies, links };
@@ -4278,10 +4273,10 @@ mod tests {
             }
             let caller = must_ok_msg(b.finish_checked(), "caller with normal and cleanup calls");
 
-            let mut bodies = guard_vec(alloc::vec::Vec::new());
+            let mut bodies = alloc::vec::Vec::new();
             bodies.push((body_id(1), caller));
             bodies.push((body_id(2), callee));
-            let mut links = guard_vec(alloc::vec::Vec::new());
+            let mut links = alloc::vec::Vec::new();
             links.push((body_id(1), target, body_id(2)));
             let bank = LocalBank { bodies, links };
             let root = bank.bodies[0].1.view();
@@ -4361,12 +4356,12 @@ mod tests {
             must_ok_msg(b.finish_checked(), "catch caller builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), make_catch_caller()));
         bodies.push((body_id(2), plain_callee));
         bodies.push((body_id(3), make_catch_caller()));
         bodies.push((body_id(4), eh_callee));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         links.push((body_id(3), RefId(0), body_id(4)));
         let bank = LocalBank { bodies, links };
@@ -4456,10 +4451,10 @@ mod tests {
             must_ok_msg(b.finish_checked(), "multi-ret invoke caller builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), callee));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
 
@@ -4526,10 +4521,10 @@ mod tests {
             must_ok_msg(b.finish_checked(), "invoke caller builds")
         };
 
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), caller));
         bodies.push((body_id(2), callee));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
 
@@ -4595,9 +4590,9 @@ mod tests {
         let x = b.param(Ty::I64);
         let _saved = b.stack_save();
         b.ret(&[x]);
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(2), must_ok_msg(b.finish_checked(), "stack save builds")));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
         let guided = must_ok_msg(
@@ -4622,9 +4617,9 @@ mod tests {
         let earlier = unary_body(Inline::Always, 1, &[]);
         let mut summaries = new_map();
         let _previous = summaries.insert(body_id(2), FnSummary::compute(earlier.view()));
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(2), unary_body(Inline::Always, 0, &[1])));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
         let policy = InlinePolicy { allow_external_refs: false, ..InlinePolicy::default() };
@@ -4689,9 +4684,9 @@ mod tests {
             let equal = b.icmp(IntCond::Eq, left, right);
             b.ret(&[equal]);
             let caller = must_ok_msg(b.finish_checked(), "comparison builds");
-            let mut bodies = guard_vec(alloc::vec::Vec::new());
+            let mut bodies = alloc::vec::Vec::new();
             bodies.push((body_id(2), callee));
-            let mut links = guard_vec(alloc::vec::Vec::new());
+            let mut links = alloc::vec::Vec::new();
             links.push((body_id(1), target, body_id(2)));
             let bank = LocalBank { bodies, links };
             let before = must_ok_msg(
@@ -4730,9 +4725,9 @@ mod tests {
         let ptr = b.data_addr(data);
         let value = b.load(Ty::I64, Flags::NONE, ptr, 0, MemAttrs::aligned(3));
         b.ret(&[value]);
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(2), must_ok_msg(b.finish_checked(), "data load builds")));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
         let result = must_ok_msg(
@@ -4812,10 +4807,10 @@ mod tests {
             b.begin(exit);
             let result = b.param(Ty::I64);
             b.ret(&[result]);
-            let mut bodies = guard_vec(alloc::vec::Vec::new());
+            let mut bodies = alloc::vec::Vec::new();
             bodies.push((body_id(1), must_ok_msg(b.finish_checked(), "repeated caller builds")));
             bodies.push((body_id(2), unary_body(inline, adds, &[])));
-            let mut links = guard_vec(alloc::vec::Vec::new());
+            let mut links = alloc::vec::Vec::new();
             links.push((body_id(1), target, body_id(2)));
             let bank = LocalBank { bodies, links };
             let guided = must_ok_msg(
@@ -4834,11 +4829,11 @@ mod tests {
 
     #[test]
     fn repeated_copy_budget_is_per_callee() {
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), unary_body(Inline::None, 0, &[3, 3])));
         bodies.push((body_id(2), unary_body(Inline::None, 30, &[])));
         bodies.push((body_id(3), unary_body(Inline::None, 31, &[])));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         links.push((body_id(1), RefId(1), body_id(3)));
         let bank = LocalBank { bodies, links };
@@ -4873,10 +4868,10 @@ mod tests {
             caller.features.extend_from_slice(available.as_bytes());
             let mut leaf = unary_body(Inline::Always, 1, &[]);
             leaf.features.extend_from_slice(required.as_bytes());
-            let mut bodies = guard_vec(alloc::vec::Vec::new());
+            let mut bodies = alloc::vec::Vec::new();
             bodies.push((body_id(1), caller));
             bodies.push((body_id(2), leaf));
-            let mut links = guard_vec(alloc::vec::Vec::new());
+            let mut links = alloc::vec::Vec::new();
             links.push((body_id(1), RefId(0), body_id(2)));
             let bank = LocalBank { bodies, links };
             let guided = must_ok_msg(
@@ -4899,8 +4894,8 @@ mod tests {
 
     #[test]
     fn large_caller_inlines_tiny_leaves_and_six_deep_always_chain() {
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
+        let mut links = alloc::vec::Vec::new();
         bodies.push((body_id(1), unary_body(Inline::None, 1000, &[100, 1])));
         bodies.push((body_id(2), unary_body(Inline::None, 22, &[])));
         assert_eq!(bodies[1].1.view().len(), 24);
@@ -4927,10 +4922,10 @@ mod tests {
 
     #[test]
     fn always_calls_stop_before_midopt_block_limit() {
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
         bodies.push((body_id(1), unary_body(Inline::None, 0, &[MAX_CALLER_BLOCKS / 2])));
         bodies.push((body_id(2), unary_body(Inline::Always, 0, &[])));
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut links = alloc::vec::Vec::new();
         links.push((body_id(1), RefId(0), body_id(2)));
         let bank = LocalBank { bodies, links };
         let guided = must_ok_msg(
@@ -4952,8 +4947,8 @@ mod tests {
 
     #[test]
     fn always_fanout_respects_total_caller_ceiling() {
-        let mut bodies = guard_vec(alloc::vec::Vec::new());
-        let mut links = guard_vec(alloc::vec::Vec::new());
+        let mut bodies = alloc::vec::Vec::new();
+        let mut links = alloc::vec::Vec::new();
         // Leave room for a few splices. Each adds a continuation parameter as well as its body.
         bodies.push((body_id(1), unary_body(Inline::None, MAX_CALLER_INSTS - 67, &[1])));
         for tag in 2..7 {
@@ -4979,8 +4974,8 @@ mod tests {
     #[test]
     fn always_stops_at_direct_and_mutual_recursion() {
         for direct in [true, false] {
-            let mut bodies = guard_vec(alloc::vec::Vec::new());
-            let mut links = guard_vec(alloc::vec::Vec::new());
+            let mut bodies = alloc::vec::Vec::new();
+            let mut links = alloc::vec::Vec::new();
             bodies.push((body_id(1), unary_body(Inline::Always, 0, &[1])));
             bodies.push((body_id(2), unary_body(Inline::Always, 0, &[1])));
             links.push((body_id(1), RefId(0), body_id(if direct { 1 } else { 2 })));

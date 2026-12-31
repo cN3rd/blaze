@@ -1035,7 +1035,7 @@ impl Column<'_> {
         dst: &mut Vec<T>,
         get: impl FnOnce(Column<'_>, &mut Vec<T>) -> Result<()>,
     ) -> Result<()> {
-        dst.try_reserve_exact(self.n).map_err(Error::Reserve)?;
+        dst.reserve_exact(self.n);
         get(self, dst)
     }
 }

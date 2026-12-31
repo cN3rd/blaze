@@ -169,7 +169,7 @@ enum FindOutcome {
 struct AppliedPattern {
     func: Func,
     reductions_canonicalized: u32,
-    taken_by_block: crate::GuardedVec<u16>,
+    taken_by_block: alloc::vec::Vec<u16>,
 }
 
 #[inline]
@@ -188,7 +188,7 @@ fn speculate_arm_inst(
     inst: usize,
     val_map: &[u32],
     func: &mut Func,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> Result<u32, SimplifyError> {
     let Some((op, &flags)) = view.checked_op(inst).zip(view.flags.get(inst)) else {
         return Err(SimplifyError::Refused { inst, what: "invalid if-conversion arm instruction" });
@@ -266,7 +266,7 @@ fn push_select_emit(
     cond: EmitVal,
     t_val: EmitVal,
     f_val: EmitVal,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
     func: &mut Func,
 ) -> u32 {
     let at = to_u32(func.extra.len());
@@ -280,7 +280,7 @@ struct SwitchEmitCtx<'a> {
     scrut: EmitVal,
     scrut_ty: Ty,
     cond_cache: [Option<EmitVal>; MAX_SWITCH_CASES],
-    fixups: &'a mut crate::GuardedVec<ValFixup>,
+    fixups: &'a mut alloc::vec::Vec<ValFixup>,
     func: &'a mut Func,
 }
 
@@ -506,9 +506,9 @@ fn find_if_pattern(
     }
 
     let inst_block = super::dce::scratch_owners(view);
-    let mut escapes = super::scratch_filled(blocks, false);
-    let mut first_pred = super::scratch_filled(blocks, NONE);
-    let mut multiple_preds = super::scratch_filled(blocks, false);
+    let mut escapes = alloc::vec![false; blocks];
+    let mut first_pred = alloc::vec![NONE; blocks];
+    let mut multiple_preds = alloc::vec![false; blocks];
     for (inst, &owner) in inst_block.iter().enumerate() {
         let mut valid = true;
         for_each_use(view, inst, |v| {
@@ -806,7 +806,7 @@ fn emit_switch_head(
     sw: SwitchPattern,
     freeze_control: bool,
     val_map: &mut [u32],
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
     func: &mut Func,
 ) -> Result<(), SimplifyError> {
     // Inline each distinct arm's pure body once into `head`, stripping promise/hint flags so
@@ -936,10 +936,10 @@ fn remap_taken_for_cleanup(
     view: &View<'_>,
     taken: &[u16],
     fold_trivial: bool,
-) -> Result<crate::GuardedVec<u16>, SimplifyError> {
+) -> Result<alloc::vec::Vec<u16>, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
-    let mut jump = super::scratch_filled(len, NONE);
+    let mut jump = alloc::vec![NONE; len];
     if fold_trivial {
         for b in 0..blocks {
             let end = view.terminator(Block(to_u32(b)));
@@ -951,8 +951,8 @@ fn remap_taken_for_cleanup(
     }
     let reached = reachable(view, &jump);
     let into = incoming(view, &reached, &jump)?;
-    let mut merge_next = super::scratch_filled(blocks, NONE);
-    let mut merged_into_pred = super::scratch_filled(blocks, false);
+    let mut merge_next = alloc::vec![NONE; blocks];
+    let mut merged_into_pred = alloc::vec![false; blocks];
     for a in 0..blocks {
         if !reached.get(a).copied().unwrap_or(false) {
             continue;
@@ -974,7 +974,7 @@ fn remap_taken_for_cleanup(
             set_at(&mut merged_into_pred, b_idx, true);
         }
     }
-    let mut out = super::scratch_vec(blocks);
+    let mut out = alloc::vec::Vec::with_capacity(blocks);
     for head in 0..blocks {
         if !reached.get(head).copied().unwrap_or(false)
             || merged_into_pred.get(head).copied().unwrap_or(false)
@@ -1019,8 +1019,8 @@ fn apply_if_pattern(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
     let mut param_aliases = { alloc::vec::Vec::new() };
     let mut canonicalized = 0u32;
 
@@ -1260,7 +1260,7 @@ fn apply_if_pattern(
     apply_val_fixups(&mut func, &val_map, &fixups, "unmapped operand during if-conversion")?;
     verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     let (d, d_taken) = if taken_by_block.is_empty() {
-        (dead(func.view())?, super::scratch_vec(0))
+        (dead(func.view())?, alloc::vec::Vec::with_capacity(0))
     } else {
         let mut func_taken = { alloc::vec::Vec::with_capacity(blocks) };
         for b in 0..blocks {
@@ -1277,7 +1277,7 @@ fn apply_if_pattern(
         (dead(func.view())?, remapped)
     };
     let (c, c_taken) = if d_taken.is_empty() {
-        (coalesce_cfg(d.view())?, super::scratch_vec(0))
+        (coalesce_cfg(d.view())?, alloc::vec::Vec::with_capacity(0))
     } else {
         let remapped = remap_taken_for_cleanup(&d.view(), &d_taken, false)?;
         (coalesce_cfg(d.view())?, remapped)
@@ -1612,7 +1612,7 @@ fn balance_select_chains_once(view: &View<'_>) -> Result<Option<Func>, SimplifyE
     let blocks = view.blocks();
     let len = view.len();
 
-    let mut use_count = super::scratch_filled(len, 0u32);
+    let mut use_count = alloc::vec![0u32; len];
     for inst in 0..len {
         for_each_use(view, inst, |v| {
             if let Some(slot) = use_count.get_mut(to_idx(v)) {
@@ -1621,7 +1621,7 @@ fn balance_select_chains_once(view: &View<'_>) -> Result<Option<Func>, SimplifyE
         });
     }
 
-    let mut sel_depth = super::scratch_filled(len, 0u32);
+    let mut sel_depth = alloc::vec![0u32; len];
     for b in 0..blocks {
         let range = view.block(Block(to_u32(b)));
         let (start, end) = (range.start, range.end);
@@ -1637,9 +1637,9 @@ fn balance_select_chains_once(view: &View<'_>) -> Result<Option<Func>, SimplifyE
         }
     }
 
-    let mut claimed = super::scratch_filled(len, false);
-    let mut skip = super::scratch_filled(len, false);
-    let mut rewrite_idx = super::scratch_filled(len, NONE);
+    let mut claimed = alloc::vec![false; len];
+    let mut skip = alloc::vec![false; len];
+    let mut rewrite_idx = alloc::vec![NONE; len];
     let mut rewrites = { alloc::vec::Vec::new() };
 
     for b in 0..blocks {
@@ -1678,8 +1678,8 @@ fn balance_select_chains_once(view: &View<'_>) -> Result<Option<Func>, SimplifyE
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = super::scratch_filled(len, NONE);
-    let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
 
     for b in 0..blocks {
         let b32 = to_u32(b);
@@ -1765,10 +1765,10 @@ pub fn if_convert_with_opts(
     let mut cur = view.to_func_in();
     let mut stats = IfConvStats::default();
     let mut tracked_taken = if opts.profile.taken_permille_by_block.is_empty() {
-        super::scratch_vec(0)
+        alloc::vec::Vec::with_capacity(0)
     } else {
         let blocks = cur.view().blocks();
-        let mut buf = super::scratch_vec(blocks);
+        let mut buf = alloc::vec::Vec::with_capacity(blocks);
         for b in 0..blocks {
             let bias = opts.profile.taken_permille_by_block.get(b).copied().unwrap_or(u16::MAX);
             buf.push(bias);

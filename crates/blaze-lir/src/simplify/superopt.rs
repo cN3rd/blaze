@@ -23,10 +23,10 @@ use super::{
     dce::{NONE, apply_source_fixups, copy_with_source_fixups, dead},
     idx_or_zero as to_idx,
     mach_egraph::{EClass, UnionFind, reindex},
-    scratch_filled, scratch_vec, set_at, to_u32, trunc_u32, trunc_u64,
+    set_at, to_u32, trunc_u32, trunc_u64,
 };
 use crate::{
-    Block, Flags, Func, GuardedVec, Op, Ty, View,
+    Block, Flags, Func, Op, Ty, View,
     arith::{binary, iconst_value, sext, unary, wide_value},
     verify,
 };
@@ -180,7 +180,7 @@ impl ENode {
 
 struct EGraph {
     uf: UnionFind,
-    classes: GuardedVec<EClass<ENode>>,
+    classes: alloc::vec::Vec<EClass<ENode>>,
     owners: Map<(Ty, ENode), EId, FixedState>,
     total_nodes: u32,
     max_nodes: u32,
@@ -190,7 +190,7 @@ impl EGraph {
     fn new(max_nodes: u32) -> Self {
         Self {
             uf: UnionFind::new(64),
-            classes: scratch_vec(64),
+            classes: alloc::vec::Vec::with_capacity(64),
             owners: Map::with_capacity_and_hasher(64, FixedState::default()),
             total_nodes: 0,
             max_nodes,
@@ -212,7 +212,7 @@ impl EGraph {
             return None;
         }
         let id = self.uf.make_set();
-        let mut nodes = scratch_vec(4);
+        let mut nodes = alloc::vec::Vec::with_capacity(4);
         nodes.push(canon);
         self.owners.insert((ty, canon), id);
         let const_val = match canon {
@@ -238,7 +238,7 @@ impl EGraph {
             kc.const_val = kc.const_val.or(drop_const);
         }
         // Move nodes from dropped class into kept class (deduplicated).
-        let mut moved = scratch_vec(0);
+        let mut moved = alloc::vec::Vec::with_capacity(0);
         if let Some(dc) = self.classes.get_mut(to_idx(drop)) {
             core::mem::swap(&mut moved, &mut dc.nodes);
         }
@@ -295,7 +295,7 @@ impl EGraph {
     /// A chain of congruences can otherwise require a full scan per level.
     /// Never use a partly rebuilt graph for another round or extraction.
     fn rebuild(&mut self) -> bool {
-        let mut merges = scratch_vec(0);
+        let mut merges = alloc::vec::Vec::with_capacity(0);
         const MAX_REINDEX_PASSES: usize = 8;
         for _ in 0..MAX_REINDEX_PASSES {
             reindex(
@@ -480,7 +480,7 @@ fn a64_node_cost(
 
 /// Runs one round of AArch64-oriented rewrite rules across all active e-classes.
 fn saturate_round(eg: &mut EGraph) -> Option<u32> {
-    let mut unions = scratch_vec(0);
+    let mut unions = alloc::vec::Vec::with_capacity(0);
     let num_classes = eg.classes.len();
 
     for cid in 0..num_classes {
@@ -1209,8 +1209,8 @@ pub fn superopt_a64(
     func.block_starts.clear();
     func.block_kinds.clear();
 
-    let mut val_map = scratch_filled(len, NONE);
-    let mut fixups = scratch_vec(0);
+    let mut val_map = alloc::vec![NONE; len];
+    let mut fixups = alloc::vec::Vec::with_capacity(0);
     let mut stats = SuperoptStats::default();
     let mut any_rewritten = false;
 
@@ -1252,7 +1252,7 @@ pub fn superopt_a64(
 
         // 1. Build bounded E-Graph for all pure scalar integer ops in this block.
         let mut eg = EGraph::new(opts.max_enodes);
-        let mut inst_eid = scratch_filled(range.len(), NONE);
+        let mut inst_eid = alloc::vec![NONE; range.len()];
 
         // Helper to resolve an operand `v` to an EId (either in-block pure op or external `Var`).
         let resolve_operand =
@@ -1322,8 +1322,8 @@ pub fn superopt_a64(
 
         // Compute pre-saturation baseline cost for each class.
         let pre_classes = eg.classes.len();
-        let mut orig_cost = scratch_filled(pre_classes, u32::MAX / 4);
-        let mut orig_best = scratch_filled(pre_classes, None);
+        let mut orig_cost = alloc::vec![u32::MAX / 4; pre_classes];
+        let mut orig_best = alloc::vec![None; pre_classes];
         for _ in 0..8 {
             let mut changed = false;
             for cid in 0..pre_classes {
@@ -1368,8 +1368,8 @@ pub fn superopt_a64(
 
         // 3. Extract minimum AArch64-cost e-node for every root e-class (Bellman-Ford fixed point).
         let n_classes = eg.classes.len();
-        let mut best_cost = scratch_filled(n_classes, u32::MAX / 4);
-        let mut best_node = scratch_filled(n_classes, None);
+        let mut best_cost = alloc::vec![u32::MAX / 4; n_classes];
+        let mut best_node = alloc::vec![None; n_classes];
         for _ in 0..16 {
             let mut changed = false;
             for cid in 0..n_classes {
@@ -1396,8 +1396,8 @@ pub fn superopt_a64(
 
         // 4. Emit instructions: for pure ops whose extracted e-class strictly beats baseline cost,
         //    materialize the optimal extracted DAG (memoized per e-class so shared subexpressions emit once!).
-        let mut class_emitted = scratch_filled(n_classes, NONE);
-        let mut visiting = scratch_filled(n_classes, false);
+        let mut class_emitted = alloc::vec![NONE; n_classes];
+        let mut visiting = alloc::vec![false; n_classes];
 
         for inst in range.start..range.end {
             let rel = inst - range.start;

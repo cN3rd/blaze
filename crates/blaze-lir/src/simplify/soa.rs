@@ -70,8 +70,8 @@ fn decompose_iv_int(
     if Ty(*view.tys.get(to_idx(val))?) != Ty::I64 {
         return None;
     }
-    let mut frames = super::scratch_vec::<IvFrame>(16);
-    let mut vals = super::scratch_vec::<(u64, i64)>(16);
+    let mut frames = alloc::vec::Vec::<IvFrame>::with_capacity(16);
+    let mut vals = alloc::vec::Vec::<(u64, i64)>::with_capacity(16);
     {
         frames.push(IvFrame::Eval { val, depth: start_depth })
     };
@@ -279,9 +279,9 @@ mod tests {
 }
 
 /// Require a unique latch and entry edge, including their argument lists.
-fn find_counted_loops(view: &View<'_>, cfg: &CfgInfo) -> crate::GuardedVec<CountedLoop> {
-    let mut loops = super::scratch_vec(0);
-    let mut latches = super::scratch_vec(0);
+fn find_counted_loops(view: &View<'_>, cfg: &CfgInfo) -> alloc::vec::Vec<CountedLoop> {
+    let mut loops = alloc::vec::Vec::with_capacity(0);
+    let mut latches = alloc::vec::Vec::with_capacity(0);
     for &header in &cfg.graph.rpo {
         if header == 0 || view.block_kind(Block(header)) != BlockKind::Normal {
             continue;
@@ -334,7 +334,7 @@ fn push_bin_emit(
     a: EmitVal,
     b: EmitVal,
     loc: u32,
-    fixups: &mut crate::GuardedVec<ValFixup>,
+    fixups: &mut alloc::vec::Vec<ValFixup>,
 ) -> u32 {
     let idx = to_u32(func.extra.len());
     push_emit_val(func, a, fixups);
@@ -475,7 +475,7 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
 
         // Reject slots with explicit lifetime markers (`SlotLive`/`SlotDead`) so lifetime
         // semantics never drift, and seed all `Op::SlotAddr(slot_id)` instructions.
-        let mut derived = super::scratch_filled(v_len, false);
+        let mut derived = alloc::vec![false; v_len];
         let mut has_slot_addr = false;
         for inst in 0..v_len {
             if v.data.get(inst) != Some(&slot_id) {
@@ -518,8 +518,8 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
         // non-volatile `Load`/`Store` (as address, NEVER stored value!) inside a counted loop
         // with one consistent `struct_stride >= 16` dividing `slot_size`.
         let mut stride: Option<u64> = None;
-        let mut fields = super::scratch_vec::<LocalFieldSpec>(0);
-        let mut accesses = super::scratch_vec::<LocalAosAccess>(0);
+        let mut fields = alloc::vec::Vec::<LocalFieldSpec>::with_capacity(0);
+        let mut accesses = alloc::vec::Vec::<LocalAosAccess>::with_capacity(0);
         let mut slot_ok = true;
 
         for inst in 0..v_len {
@@ -691,8 +691,8 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
         };
 
         // Partition fields into hot (loaded at least once) vs cold (never loaded -> stores elided).
-        let mut field_to_col = super::scratch_filled(fields.len(), NONE);
-        let mut hot_fields = super::scratch_vec::<LocalFieldSpec>(0);
+        let mut field_to_col = alloc::vec![NONE; fields.len()];
+        let mut hot_fields = alloc::vec::Vec::<LocalFieldSpec>::with_capacity(0);
         let mut hot_bytes = 0u64;
         for (fi, &f) in fields.iter().enumerate() {
             if f.loaded {
@@ -709,7 +709,7 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
         // A unit step does not prove a trip bound. An out-of-slot cold
         // store may be the first fault, even if the loop also touches a
         // hot field later. Require an earlier retained access to this row.
-        let mut checked_row = super::scratch_filled(v.blocks(), NONE);
+        let mut checked_row = alloc::vec![NONE; v.blocks()];
         for acc in accesses.iter() {
             let Some(&blk) = cfg.inst_block.get(acc.inst) else { continue 'slots };
             let Some(field) = fields.get(acc.field_idx) else { continue 'slots };
@@ -727,7 +727,7 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
         }
 
         // Verify column sizes fit `u32` before mutating.
-        let mut col_sizes = super::scratch_vec::<(u32, u8)>(hot_fields.len());
+        let mut col_sizes = alloc::vec::Vec::<(u32, u8)>::with_capacity(hot_fields.len());
         let mut sizes_ok = true;
         for f in hot_fields.iter() {
             let Some(col_bytes) = elem_count.checked_mul(f.size) else {
@@ -748,7 +748,7 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
         }
 
         // Map each access instruction to its index in `accesses`.
-        let mut access_map = super::scratch_filled(v_len, NONE);
+        let mut access_map = alloc::vec![NONE; v_len];
         for (ai, acc) in accesses.iter().enumerate() {
             set_at(&mut access_map, acc.inst, to_u32(ai));
         }
@@ -777,9 +777,9 @@ pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyErr
             });
         }
 
-        let mut val_map = super::scratch_filled(v_len, NONE);
-        let mut fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
-        let mut col_bases = super::scratch_vec::<u32>(hot_fields.len());
+        let mut val_map = alloc::vec![NONE; v_len];
+        let mut fixups: alloc::vec::Vec<ValFixup> = alloc::vec::Vec::with_capacity(0);
+        let mut col_bases = alloc::vec::Vec::<u32>::with_capacity(hot_fields.len());
         let mut loads_here = 0u32;
 
         for b in 0..v.blocks() {

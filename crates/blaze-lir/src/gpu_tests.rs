@@ -440,7 +440,7 @@ fn gpu_postdom_convergence_property(
     let func = must_ok_msg(b.finish_unverified(), "build random GPU CFG");
     let view = func.view();
     let cfg = CfgAnalysis::build(&view);
-    let mut of = crate::guard_filled(view.len(), 0u32);
+    let mut of = alloc::vec![0u32; view.len()];
     for blk in 0..view.blocks() {
         let block = must_ok(u32::try_from(blk));
         for at in view.block(Block(block)) {
