@@ -33,7 +33,6 @@ mod host;
 pub mod impl_for;
 #[cfg(feature = "protocol")]
 mod plant;
-pub mod prim_lists;
 pub mod types;
 #[cfg(feature = "protocol")]
 pub mod wire;

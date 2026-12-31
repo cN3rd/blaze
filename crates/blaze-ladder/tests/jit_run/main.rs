@@ -22,7 +22,6 @@ mod front2_field_defaults_run;
 mod front2_reveal_trait_fn_run;
 mod front2_specialization_run;
 mod front2_zst_transmute_run;
-mod hot_meta;
 mod intrinsics_of_core;
 mod legacy_const_anon_arg_run;
 mod local_statics;
