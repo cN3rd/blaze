@@ -168,6 +168,7 @@ impl fmt::Display for GrantSpecError {
 impl core::error::Error for GrantSpecError {}
 
 /// Failure returned by the sans-IO loader [`load_grants_spec_with`].
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LoadGrantsError<E> {
     /// Classification, JSON syntax, schema, or validation error.
@@ -176,6 +177,7 @@ pub(crate) enum LoadGrantsError<E> {
     Read(E),
 }
 
+#[cfg(test)]
 impl<E: fmt::Display> fmt::Display for LoadGrantsError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -185,6 +187,7 @@ impl<E: fmt::Display> fmt::Display for LoadGrantsError<E> {
     }
 }
 
+#[cfg(test)]
 impl<E: core::error::Error + 'static> core::error::Error for LoadGrantsError<E> {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
@@ -194,6 +197,7 @@ impl<E: core::error::Error + 'static> core::error::Error for LoadGrantsError<E> 
     }
 }
 
+#[cfg(test)]
 impl<E> From<GrantSpecError> for LoadGrantsError<E> {
     fn from(err: GrantSpecError) -> Self {
         LoadGrantsError::Spec(err)
