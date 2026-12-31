@@ -27,7 +27,6 @@
 //! printed with the chain that ended the stage, what limited each instant of its wall and a
 //! timeline (`NamesPath`).
 
-use core::fmt::Write as _;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU64, Ordering};
 
