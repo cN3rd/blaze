@@ -164,16 +164,6 @@ impl<'a> Kept<'a> {
         kept_range(self.targets, row.target_at, row.target_len)
     }
 
-    /// The instances `row` calls, sorted.
-    pub fn callees_of(&self, row: &KeptRow) -> Option<&'a [ContentId]> {
-        self.targets_of(row)?.get(..crate::index(row.call_len))
-    }
-
-    /// The statics `row` reads the address of, sorted.
-    pub fn statics_of(&self, row: &KeptRow) -> Option<&'a [ContentId]> {
-        self.targets_of(row)?.get(crate::index(row.call_len)..)
-    }
-
     /// The front end's ask `row`'s plan task was given.
     /// Returns `None` if the range falls outside this view.
     pub fn ask_of(&self, row: &KeptRow) -> Option<&'a [u8]> {

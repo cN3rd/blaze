@@ -1594,12 +1594,6 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         self.certified
     }
 
-    /// The certificate's value record, when it held: the manifest roots it names, 32 bytes each
-    /// in plan order, are its payload.
-    pub fn certified_value(&self) -> Option<&[u8]> {
-        self.certified.and(self.lookup.hit_bytes())
-    }
-
     /// Unit `unit`'s manifest root, once its mark is held or filed: proved by the mark.
     pub fn manifest(&self, unit: u32) -> Option<Holds<'s, UnitManifest>> {
         let unit = self.units.get(crate::index(unit))?;

@@ -151,10 +151,6 @@ impl<'s> AnyHolds<'s> {
         self.tag
     }
 
-    pub fn key_id(&self) -> ContentId {
-        self.key
-    }
-
     /// The typed proof, when it is of kind `K`.
     pub fn get<K: Kind>(self) -> Option<Holds<'s, K>> {
         (self.kind == TypeId::of::<K>()).then_some(Holds {

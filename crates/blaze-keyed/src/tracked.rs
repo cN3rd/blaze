@@ -44,11 +44,13 @@ pub struct BodyGrain;
 pub struct MacroGrain;
 
 /// Coarse grain for bundle-level artifacts.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BundleGrain;
 
 impl sealed::Sealed for BodyGrain {}
 impl sealed::Sealed for MacroGrain {}
+#[cfg(test)]
 impl sealed::Sealed for BundleGrain {}
 
 impl Grain for BodyGrain {
@@ -61,6 +63,7 @@ impl Grain for MacroGrain {
     const IS_ITEM: bool = true;
 }
 
+#[cfg(test)]
 impl Grain for BundleGrain {
     const DOMAIN: &'static str = "blaze-keyed tracked bundle 1";
     const IS_ITEM: bool = false;
