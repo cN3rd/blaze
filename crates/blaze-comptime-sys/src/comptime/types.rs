@@ -2932,6 +2932,7 @@ impl Type {
     }
 
     /// Constructs `Box<ty>`.
+    #[cfg(test)]
     #[inline]
     pub fn box_of(
         arena: &mut ComptimeTypeArena,
@@ -2941,6 +2942,7 @@ impl Type {
     }
 
     /// Constructs `Option<ty>`.
+    #[cfg(test)]
     #[inline]
     pub fn option_of(
         arena: &mut ComptimeTypeArena,
@@ -2989,6 +2991,7 @@ impl Type {
     }
 
     /// Synthesizes a validated, content-addressed unit enum (`Type::enum_from`).
+    #[cfg(test)]
     #[inline]
     pub fn enum_from(
         arena: &mut ComptimeTypeArena,
@@ -3081,6 +3084,7 @@ impl Type {
 
     /// Evaluates `BorrowedExcept<'a, T, owned_keys>`: keeps listed keys as owned while borrowing
     /// all remaining fields zero-copy as `&'a` (erroring on unknown keys with typo suggestion).
+    #[cfg(test)]
     #[inline]
     pub fn borrowed_except(
         arena: &mut ComptimeTypeArena,
@@ -3094,6 +3098,7 @@ impl Type {
     /// Evaluates `Archived<T>`: rewrites `String -> RelStr`, `Vec<U> -> RelSlice<Archived<U>>`,
     /// `Box<U> -> RelPtr<Archived<U>>`, and `u16/u32/u64/i32/i64/f32/f64 -> Le*`, pinning
     /// `#[repr(wire)]` layout.
+    #[cfg(test)]
     #[inline]
     pub fn archived(
         arena: &mut ComptimeTypeArena,
