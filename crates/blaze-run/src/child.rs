@@ -39,7 +39,6 @@ use core::fmt;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::oscall::{
     Allowed, Asked, Class, MAX_READS_PER_TEST, Observe, Op, classify, first_reason,
 };
@@ -47,6 +46,7 @@ use crate::plan::NotKept;
 use crate::postings::{FnName, ReadName};
 use crate::result::{Place, Refusal, capped};
 use crate::wire::{self, Outcome, Report, WireError};
+use alloc::{string::String, vec::Vec};
 
 /// The exit code of a child whose step `n` (0-based, in [`Step`]'s order) failed: `SETUP + n`.
 /// It writes the step and the error to its output (captured) and no report.
@@ -197,7 +197,7 @@ pub struct Child<'s> {
     at: At,
     reads: Set<ReadName, FixedState>,
     keep: Result<(), NotKept>,
-    refused: Option<(Refusal, GuardedString)>,
+    refused: Option<(Refusal, String)>,
 }
 
 impl<'s> Child<'s> {
@@ -265,7 +265,7 @@ impl<'s> Child<'s> {
         &mut self,
         ending: Ending<'_>,
         entered: &mut [FnName],
-    ) -> Result<GuardedVec<u8>, ReportError<'s>> {
+    ) -> Result<Vec<u8>, ReportError<'s>> {
         if matches!(self.at, At::Reported) {
             return Err(ReportError::Child(ChildError::Reported));
         }
@@ -289,13 +289,8 @@ impl<'s> Child<'s> {
         let entered = entered
             .get(..unique)
             .ok_or(ReportError::Wire(WireError::Buffer { len: entered.len(), least: unique }))?;
-        let mut reads = GuardedVec::new();
-        reads.try_reserve(self.reads.len()).map_err(|_| {
-            ReportError::Wire(WireError::Buffer {
-                len: 0,
-                least: self.reads.len().saturating_mul(core::mem::size_of::<ReadName>()),
-            })
-        })?;
+        let mut reads = Vec::new();
+        reads.reserve(self.reads.len());
         reads.extend(self.reads.iter().copied());
         reads.sort_unstable();
         let outcome = match (&self.refused, ending) {
@@ -355,7 +350,7 @@ impl Observe for Child<'_> {
             Class::Refused { refusal, what } => {
                 // The first refusal names the run; the test is ending.
                 if self.refused.is_none() {
-                    let text = GuardedString::from_str(capped(what));
+                    let text = String::from(capped(what));
                     self.refused = Some((refusal, text));
                 }
                 return Allowed::Stop;

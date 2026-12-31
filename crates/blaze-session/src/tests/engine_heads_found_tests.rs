@@ -25,7 +25,7 @@ use blaze_ids::ContentId;
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{Known, KnownHeads, WANT_BYTES, want_bytes};
-use blaze_run::guarded::GuardedVec;
+
 use blaze_sim::{Broke, Config, Tape, check as sim_check};
 use std::vec::Vec;
 
@@ -230,7 +230,7 @@ fn command(tape: &Tape, store: &mut ModelStore, features: u8, plant: Plant) -> R
     }
     // The phase's commit: the puts, sorted, each over its names key.
     let puts = table.pending_puts();
-    let mut keys = GuardedVec::new();
+    let mut keys = Vec::new();
     for (key, names_at, bytes) in puts.iter() {
         store.put(*key, [&names_at.0.0[..], *bytes].concat())?;
         keys.push(*key);

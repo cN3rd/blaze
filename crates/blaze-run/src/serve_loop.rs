@@ -34,7 +34,7 @@ use core::fmt;
 use alloc::collections::VecDeque;
 
 use crate::Nanos;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 /// A child, by its place in the order the driver started them: dense from zero.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -264,18 +264,18 @@ struct ChildRow<H: Handles> {
 /// The serving machine. See the module's documentation.
 pub struct ServeLoop<H: Handles> {
     state: State,
-    children: GuardedVec<ChildRow<H>>,
+    children: Vec<ChildRow<H>>,
     /// Children not yet ended.
     open: u32,
     /// What each worker holds: the child and seq of its ask.
-    held: GuardedVec<Option<(ChildId, Seq)>>,
+    held: Vec<Option<(ChildId, Seq)>>,
     /// Workers holding nothing, the last freed on top.
-    idle: GuardedVec<WorkerId>,
+    idle: Vec<WorkerId>,
     /// Asks waiting for a worker, oldest first (an entry whose child died is skipped when met).
     waiting: VecDeque<(ChildId, Seq)>,
     /// Live children's deadlines, a binary min-heap (an entry whose child left serving is
     /// dropped when it reaches the top).
-    deadlines: GuardedVec<(Nanos, ChildId)>,
+    deadlines: Vec<(Nanos, ChildId)>,
     last: Nanos,
     steps: u64,
     plant: ServePlant,
@@ -293,10 +293,10 @@ impl<H: Handles> ServeLoop<H> {
             return Err(ServeError::NoWorkers);
         }
         let count = workers as usize;
-        let mut held = GuardedVec::new();
-        held.try_reserve(count).map_err(|_| ServeError::Full { what: "workers' holds" })?;
-        let mut idle = GuardedVec::new();
-        idle.try_reserve(count).map_err(|_| ServeError::Full { what: "idle workers" })?;
+        let mut held = Vec::new();
+        held.reserve(count);
+        let mut idle = Vec::new();
+        idle.reserve(count);
         // Worker 0 on top: the first ask goes to worker 0.
         for at in (0..workers).rev() {
             held.push(None);
@@ -304,12 +304,12 @@ impl<H: Handles> ServeLoop<H> {
         }
         Ok(ServeLoop {
             state: State::Serving,
-            children: GuardedVec::new(),
+            children: Vec::new(),
             open: 0,
             held,
             idle,
             waiting: VecDeque::new(),
-            deadlines: GuardedVec::new(),
+            deadlines: Vec::new(),
             last: Nanos(0),
             steps: 0,
             plant,
@@ -347,7 +347,7 @@ impl<H: Handles> ServeLoop<H> {
         &mut self,
         now: Nanos,
         event: Event<H>,
-        effects: &mut GuardedVec<Effect<H>>,
+        effects: &mut Vec<Effect<H>>,
     ) -> Result<(), ServeError> {
         if self.state == State::Ended {
             return Err(ServeError::AfterEnd);
@@ -380,7 +380,7 @@ impl<H: Handles> ServeLoop<H> {
         self.dispatch(effects)?;
         self.prune();
         if self.state == State::Closed && self.open == 0 && self.idle.len() == self.held.len() {
-            push(effects, Effect::Ended)?;
+            push(effects, Effect::Ended);
             self.state = State::Ended;
         }
         Ok(())
@@ -395,7 +395,7 @@ impl<H: Handles> ServeLoop<H> {
         child: ChildId,
         deadline: Nanos,
         now: Nanos,
-        effects: &mut GuardedVec<Effect<H>>,
+        effects: &mut Vec<Effect<H>>,
     ) -> Result<(), ServeError> {
         let next = ChildId(
             u32::try_from(self.children.len())
@@ -409,9 +409,9 @@ impl<H: Handles> ServeLoop<H> {
         }
         let open = self.open.checked_add(1).ok_or(ServeError::Full { what: "live children" })?;
         if deadline <= now {
-            effects.try_reserve(1).map_err(|_| ServeError::Full { what: "effects" })?;
+            effects.reserve(1);
         } else {
-            self.deadlines.try_reserve(1).map_err(|_| ServeError::Full { what: "deadlines" })?;
+            self.deadlines.reserve(1);
         }
         let row = ChildRow {
             state: ChildState::Serving,
@@ -421,13 +421,14 @@ impl<H: Handles> ServeLoop<H> {
             given: 0,
             unanswered: 0,
         };
-        self.children.try_reserve(1).map_err(|_| ServeError::Full { what: "children" })?;
+        self.children.reserve(1);
         self.children.push(row);
         self.open = open;
         if deadline <= now {
             return self.kill(child, KillWhy::Deadline { deadline }, effects);
         }
-        self.heap_push((deadline, child))
+        self.heap_push((deadline, child));
+        Ok(())
     }
 
     fn asked(&mut self, child: ChildId, ask: H::Ask) -> Result<(), ServeError> {
@@ -443,10 +444,8 @@ impl<H: Handles> ServeLoop<H> {
                 .first
                 .checked_add(u64::from(unanswered))
                 .ok_or(ServeError::Full { what: "ask sequence" })?;
-            self.waiting
-                .try_reserve(1)
-                .map_err(|_| ServeError::Full { what: "asks waiting for a worker" })?;
-            row.slots.try_reserve(1).map_err(|_| ServeError::Full { what: "a child's asks" })?;
+            self.waiting.reserve(1);
+            row.slots.reserve(1);
             row.slots.push_back(Slot::Waiting(ask));
             self.waiting.push_back((child, Seq(end - 1)));
         }
@@ -458,7 +457,7 @@ impl<H: Handles> ServeLoop<H> {
         &mut self,
         worker: WorkerId,
         answer: H::Answer,
-        effects: &mut GuardedVec<Effect<H>>,
+        effects: &mut Vec<Effect<H>>,
     ) -> Result<(), ServeError> {
         let workers = u32::try_from(self.held.len())
             .map_err(|_| ServeError::Full { what: "workers' holds" })?;
@@ -478,8 +477,8 @@ impl<H: Handles> ServeLoop<H> {
         } else {
             0
         };
-        effects.try_reserve(count).map_err(|_| ServeError::Full { what: "effects" })?;
-        self.idle.try_reserve(1).map_err(|_| ServeError::Full { what: "idle workers" })?;
+        effects.reserve(count);
+        self.idle.reserve(1);
         self.idle.push(worker);
         *hold = None;
         let plant = self.plant;
@@ -488,16 +487,18 @@ impl<H: Handles> ServeLoop<H> {
         // A child that left serving, or whose asks died with its exit, gets nothing.
         if row.state != ChildState::Serving || seq.0 < row.first {
             if plant == ServePlant::AnswerTheDead {
-                return push(effects, Effect::Answer { child, seq, answer });
+                push(effects, Effect::Answer { child, seq, answer });
+                return Ok(());
             }
-            return push(effects, Effect::Dropped { child, seq, answer });
+            push(effects, Effect::Dropped { child, seq, answer });
+            return Ok(());
         }
         let offset = seq.0.checked_sub(row.first).ok_or(ServeError::LostSlot { child, seq })?;
         let at = usize::try_from(offset).map_err(|_| ServeError::LostSlot { child, seq })?;
         let slot = row.slots.get_mut(at).ok_or(ServeError::LostSlot { child, seq })?;
         if plant == ServePlant::AnswerAsMade {
             *slot = Slot::Written;
-            push(effects, Effect::Answer { child, seq, answer })?;
+            push(effects, Effect::Answer { child, seq, answer });
         } else {
             *slot = Slot::Made(answer);
         }
@@ -505,11 +506,7 @@ impl<H: Handles> ServeLoop<H> {
     }
 
     /// Writes child `child`'s answers that are next in its order.
-    fn drain(
-        &mut self,
-        child: ChildId,
-        effects: &mut GuardedVec<Effect<H>>,
-    ) -> Result<(), ServeError> {
+    fn drain(&mut self, child: ChildId, effects: &mut Vec<Effect<H>>) -> Result<(), ServeError> {
         let mut moved = 0u64;
         let row = self.row(child)?;
         loop {
@@ -530,11 +527,7 @@ impl<H: Handles> ServeLoop<H> {
         Ok(())
     }
 
-    fn exited(
-        &mut self,
-        child: ChildId,
-        effects: &mut GuardedVec<Effect<H>>,
-    ) -> Result<(), ServeError> {
+    fn exited(&mut self, child: ChildId, effects: &mut Vec<Effect<H>>) -> Result<(), ServeError> {
         let plant = self.plant;
         let row = self.row(child)?;
         if row.state == ChildState::Ended {
@@ -545,7 +538,7 @@ impl<H: Handles> ServeLoop<H> {
         let full = ServeError::Full { what: "ask sequence" };
         let count = row.slots.len() as u64;
         let end = row.first.checked_add(count).ok_or(full)?;
-        push(effects, Effect::Reap { child, unanswered })?;
+        push(effects, Effect::Reap { child, unanswered });
         row.first = end;
         row.slots = VecDeque::new();
         if !(plant == ServePlant::ExitKeepsServing) {
@@ -559,17 +552,17 @@ impl<H: Handles> ServeLoop<H> {
         &mut self,
         child: ChildId,
         why: KillWhy,
-        effects: &mut GuardedVec<Effect<H>>,
+        effects: &mut Vec<Effect<H>>,
     ) -> Result<(), ServeError> {
         let row = self.row(child)?;
         if row.state == ChildState::Serving {
-            push(effects, Effect::Kill { child, why })?;
+            push(effects, Effect::Kill { child, why });
             row.state = ChildState::Closed;
         }
         Ok(())
     }
 
-    fn stop(&mut self, effects: &mut GuardedVec<Effect<H>>) -> Result<(), ServeError> {
+    fn stop(&mut self, effects: &mut Vec<Effect<H>>) -> Result<(), ServeError> {
         if self.state == State::Serving || self.state == State::Closed {
             self.state = State::Closed;
         }
@@ -589,7 +582,7 @@ impl<H: Handles> ServeLoop<H> {
         &mut self,
         now: Nanos,
         exited: Option<ChildId>,
-        effects: &mut GuardedVec<Effect<H>>,
+        effects: &mut Vec<Effect<H>>,
     ) -> Result<(), ServeError> {
         // If another kill or the reap cannot be emitted, restore the exiting
         // child's deadline in the vacated heap slot.
@@ -616,11 +609,11 @@ impl<H: Handles> ServeLoop<H> {
             self.steps = self.steps.saturating_add(1);
         }
         if let Some(entry) = deferred {
-            result = result.and_then(|()| {
-                effects.try_reserve(1).map_err(|_| ServeError::Full { what: "effects" })
-            });
+            if result.is_ok() {
+                effects.reserve(1);
+            }
             if result.is_err() {
-                self.heap_push(entry)?;
+                self.heap_push(entry);
             }
         }
         result
@@ -642,7 +635,7 @@ impl<H: Handles> ServeLoop<H> {
     }
 
     /// Hands waiting asks to idle workers, oldest first.
-    fn dispatch(&mut self, effects: &mut GuardedVec<Effect<H>>) -> Result<(), ServeError> {
+    fn dispatch(&mut self, effects: &mut Vec<Effect<H>>) -> Result<(), ServeError> {
         let give_busy = self.plant == ServePlant::GiveBusy;
         let skip_second = self.plant == ServePlant::SkipSecondAsk;
         while !self.idle.is_empty() || (give_busy && !self.waiting.is_empty()) {
@@ -661,7 +654,7 @@ impl<H: Handles> ServeLoop<H> {
             let offset = seq.0.checked_sub(row.first).ok_or(ServeError::LostSlot { child, seq })?;
             let at = usize::try_from(offset).map_err(|_| ServeError::LostSlot { child, seq })?;
             let slot = row.slots.get_mut(at).ok_or(ServeError::LostSlot { child, seq })?;
-            effects.try_reserve(1).map_err(|_| ServeError::Full { what: "effects" })?;
+            effects.reserve(1);
             let Slot::Waiting(ask) = core::mem::replace(slot, Slot::Given) else {
                 return Err(ServeError::LostSlot { child, seq });
             };
@@ -679,8 +672,8 @@ impl<H: Handles> ServeLoop<H> {
         Ok(())
     }
 
-    fn heap_push(&mut self, entry: (Nanos, ChildId)) -> Result<(), ServeError> {
-        self.deadlines.try_reserve(1).map_err(|_| ServeError::Full { what: "deadlines" })?;
+    fn heap_push(&mut self, entry: (Nanos, ChildId)) {
+        self.deadlines.reserve(1);
         self.deadlines.push(entry);
         let heap = self.deadlines.as_mut_slice();
         let mut at = heap.len() - 1;
@@ -692,7 +685,6 @@ impl<H: Handles> ServeLoop<H> {
             heap.swap(up, at);
             at = up;
         }
-        Ok(())
     }
 
     fn heap_pop(&mut self) -> Option<(Nanos, ChildId)> {
@@ -719,11 +711,7 @@ impl<H: Handles> ServeLoop<H> {
     }
 }
 
-fn push<H: Handles>(
-    effects: &mut GuardedVec<Effect<H>>,
-    effect: Effect<H>,
-) -> Result<(), ServeError> {
-    effects.try_reserve(1).map_err(|_| ServeError::Full { what: "effects" })?;
+fn push<H: Handles>(effects: &mut Vec<Effect<H>>, effect: Effect<H>) {
+    effects.reserve(1);
     effects.push(effect);
-    Ok(())
 }

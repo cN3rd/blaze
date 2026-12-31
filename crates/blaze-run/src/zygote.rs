@@ -66,12 +66,12 @@ use alloc::collections::VecDeque;
 
 #[cfg(test)]
 use crate::Plant;
-use crate::guarded::{GuardedString, GuardedVec};
 use crate::plan::{Exit, Failure, NotKept, Ran};
 use crate::postings::{FnName, ReadName};
 use crate::result::{Captured, Ended, OUTPUT_CAP, Place, Refusal, Why};
 use crate::wire::{self, Frame, Message, Outcome, STREAM_CAP};
 use crate::{Nanos, TestId};
+use alloc::{string::String, vec::Vec};
 
 /// How long a child past its deadline has to write its stacks before its group is killed; also
 /// how long a child that ended is waited for when something it started still holds its pipes.
@@ -244,13 +244,13 @@ pub struct Finished {
     /// is never kept).
     pub keep: Result<(), NotKept>,
     /// The functions the run entered, sorted, each once.
-    pub entered: GuardedVec<FnName>,
+    pub entered: Vec<FnName>,
     /// Its outside reads, sorted, each once.
-    pub reads: GuardedVec<ReadName>,
+    pub reads: Vec<ReadName>,
     /// A hung run's return addresses, innermost first (empty unless it answered `SIGQUIT`).
-    pub stacks: GuardedVec<u64>,
-    text: GuardedString,
-    tail: GuardedVec<u8>,
+    pub stacks: Vec<u64>,
+    text: String,
+    tail: Vec<u8>,
     total: u64,
     digest: [u8; 32],
 }
@@ -405,14 +405,14 @@ impl core::error::Error for PoolError {}
 /// A run's output as it comes: digested and counted whole, its tail kept in at most twice
 /// [`OUTPUT_CAP`] bytes.
 struct Capture {
-    tail: GuardedVec<u8>,
+    tail: Vec<u8>,
     total: u64,
     hasher: blake3::Hasher,
 }
 
 impl Capture {
     fn new() -> Capture {
-        Capture { tail: GuardedVec::new(), total: 0, hasher: blake3::Hasher::new() }
+        Capture { tail: Vec::new(), total: 0, hasher: blake3::Hasher::new() }
     }
 
     fn take(&mut self, bytes: &[u8]) {
@@ -465,7 +465,7 @@ struct Live {
     started: Nanos,
     deadline: Nanos,
     state: State,
-    report: GuardedVec<u8>,
+    report: Vec<u8>,
     /// Includes discarded bytes after crossing [`STREAM_CAP`].
     report_total: u64,
     report_open: bool,
@@ -492,7 +492,7 @@ pub struct Pool {
     /// a later request for its row.
     pending: Set<u32, FixedState>,
     queue: VecDeque<Queued>,
-    live: GuardedVec<Live>,
+    live: Vec<Live>,
     done: VecDeque<Finished>,
 
     #[cfg(test)]
@@ -508,7 +508,7 @@ impl Pool {
             width,
             pending: Set::with_hasher(FixedState::default()),
             queue: VecDeque::new(),
-            live: GuardedVec::new(),
+            live: Vec::new(),
             done: VecDeque::new(),
 
             #[cfg(test)]
@@ -544,7 +544,7 @@ impl Pool {
                 started: Nanos(0),
                 deadline: Nanos(0),
                 state: State::Forking,
-                report: GuardedVec::new(),
+                report: Vec::new(),
                 report_total: 0,
                 report_open: true,
                 output_open: true,
@@ -642,7 +642,7 @@ impl Pool {
         live.exited = Some(status);
         if live.decided {
             // Decided at a kill that did not end it in time: reaped now, gone.
-            drop(self.live.remove_swap(at));
+            drop(self.live.swap_remove(at));
             return Ok(());
         }
         // The driver drains ready pipes and reaps before the next tick. A late reap
@@ -695,7 +695,7 @@ impl Pool {
                 self.settle(at, now);
             }
             if self.live.get(at).is_some_and(|row| row.decided && row.exited.is_some()) {
-                drop(self.live.remove_swap(at));
+                drop(self.live.swap_remove(at));
                 continue;
             }
             at += 1;
@@ -739,7 +739,7 @@ impl Pool {
             !live.decided && live.exited.is_some() && !live.report_open && !live.output_open
         }) {
             self.settle(at, now);
-            drop(self.live.remove_swap(at));
+            drop(self.live.swap_remove(at));
         }
     }
 
@@ -756,7 +756,7 @@ impl Pool {
         let Some(live) = self.live.get_mut(at) else { return };
         live.decided = true;
         self.pending.remove(&live.row);
-        let report = core::mem::replace(&mut live.report, GuardedVec::new());
+        let report = core::mem::replace(&mut live.report, Vec::new());
         let timed_out = match live.state {
             State::Dumping { .. } => Some(now),
             State::Killed { at } | State::LateExit { at } => Some(at),
@@ -774,11 +774,11 @@ impl Pool {
             micros: now.0.saturating_sub(live.started.0) / 1_000,
             how: How::NoReport { code: 0, torn: live.report_total },
             keep: Ok(()),
-            entered: GuardedVec::new(),
-            reads: GuardedVec::new(),
-            stacks: GuardedVec::new(),
-            text: GuardedString::new(),
-            tail: GuardedVec::new(),
+            entered: Vec::new(),
+            reads: Vec::new(),
+            stacks: Vec::new(),
+            text: String::new(),
+            tail: Vec::new(),
             total: 0,
             digest: [0; 32],
         };

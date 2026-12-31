@@ -41,9 +41,9 @@ use core::fmt;
 use alloc::vec::Vec as CapVec;
 
 use crate::TestId;
-use crate::guarded::GuardedVec;
 use crate::plan::{Address, Kept, Last, NotKept};
 use crate::postings::{Ask, FnName, ReadName};
+use alloc::vec::Vec;
 
 /// What an outside read answered when the head was written: the digest of what it read.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -192,14 +192,14 @@ impl core::error::Error for HeadError {}
 pub fn encode(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
-) -> Result<GuardedVec<u8>, HeadError> {
+) -> Result<Vec<u8>, HeadError> {
     encode_rows(rows, reads)
 }
 
 fn encode_rows(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
-) -> Result<GuardedVec<u8>, HeadError> {
+) -> Result<Vec<u8>, HeadError> {
     let tests = count(rows.len(), "rows")?;
     let mut order = CapVec::with_capacity(rows.len());
     for row in rows {
@@ -211,7 +211,7 @@ fn encode_rows(
             return Err(HeadError::TwoRows { test: left.test });
         }
     }
-    let mut table = GuardedVec::from_slice(reads);
+    let mut table = reads.to_vec();
     table.sort_unstable();
     table.dedup();
     for (left, right) in table.iter().zip(table.iter().skip(1)) {
@@ -221,7 +221,7 @@ fn encode_rows(
     }
     let mut asks = CapVec::new();
     let mut ranges = CapVec::with_capacity(order.len());
-    let mut scratch = GuardedVec::new();
+    let mut scratch = Vec::new();
     for row in order.as_slice() {
         scratch.clear();
         scratch.extend_from_slice(row.asks);
@@ -248,7 +248,7 @@ fn encode_rows(
     let (ask_count, read_count) = (count(asks.len(), "asks")?, count(table.len(), "reads")?);
     let (_, _, len) = table_ends(order.len(), asks.len(), table.len())
         .ok_or(HeadError::TooMany { what: "rows including asks and reads", count: order.len() })?;
-    let mut out = GuardedVec::with_capacity(len);
+    let mut out = Vec::with_capacity(len);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&tests.to_le_bytes());
@@ -434,7 +434,7 @@ impl<'r> Head<'r> {
     pub fn moved_reads<E>(
         &self,
         mut answer: impl FnMut(ReadName) -> Result<ReadDigest, E>,
-        out: &mut GuardedVec<Ask>,
+        out: &mut Vec<Ask>,
     ) -> Result<(), E> {
         for (name, then) in self.reads() {
             if answer(name)? != then {
@@ -595,7 +595,6 @@ pub(crate) fn le64(bytes: &[u8], at: usize) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{Head, HeadError, HeadRow, ReadDigest, encode};
-    use crate::guarded::GuardedVec;
     use crate::plan::{
         Address, Asked, Basis, Config, Effect, Filter, Ignored, Kept, Last, NotKept, Outcome, Plan,
         ShouldPanic,
@@ -603,6 +602,7 @@ mod tests {
     use crate::postings::{Ask, FnName, Postings, ReadName};
     use crate::test_support::{must_ok, must_some};
     use crate::{Nanos, TestId};
+    use alloc::vec::Vec;
 
     fn key(n: u64) -> [u8; 32] {
         let mut out = [0; 32];
@@ -665,19 +665,19 @@ mod tests {
             let found = must_some(head.row(row.test), "every written test has a row");
             assert_eq!(Head::EMPTY.asks(found).len(), 0);
             assert_eq!(found.kept, Kept { test: row.test, last: row.last, micros: row.micros });
-            let mut back = GuardedVec::new();
+            let mut back = Vec::new();
             for ask in head.asks(found) {
                 back.push(ask);
             }
             assert_eq!(back.as_slice(), asks, "asks of {:?} sorted and each once", row.test);
         }
         assert!(head.row(TestId(key(250))).is_none());
-        let mut table = GuardedVec::new();
+        let mut table = Vec::new();
         for read in head.reads() {
             table.push(read);
         }
         assert_eq!(table.as_slice(), &[(r0, ReadDigest(key(50))), (r1, ReadDigest(key(51)))]);
-        let mut moved = GuardedVec::new();
+        let mut moved = Vec::new();
         let now = |name: ReadName| -> Result<ReadDigest, HeadError> {
             Ok(if name == r1 { ReadDigest(key(52)) } else { ReadDigest(key(50)) })
         };
@@ -724,7 +724,7 @@ mod tests {
             skip: &[],
             fail_fast: crate::plan::FailFast::Off,
         };
-        let mut kept = GuardedVec::new();
+        let mut kept = Vec::new();
         head.kept_into(&mut kept);
         let asked = [t0, t1, t2, t3].map(|test| Asked {
             test,
@@ -734,7 +734,7 @@ mod tests {
             bench: false,
         });
         let mut plan = must_ok(Plan::new(config), "width 4");
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         must_ok(
             plan.decide(&asked, kept.as_slice(), &[], &Postings::EMPTY, Nanos(0), &mut out),
             "the head's rows are sorted",

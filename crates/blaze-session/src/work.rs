@@ -9,7 +9,7 @@ use crate::store::Store;
 pub(crate) use blaze_cli_inputs::signature::parser_edition;
 use blaze_drive::{Input, Kind, Locate, Name, Part, TaskFailure, Want, Why};
 use blaze_ids::ContentId;
-use blaze_run::guarded::GuardedVec;
+
 #[cfg(test)]
 use blaze_surface::Edition;
 use blaze_surface::{ItemDetail, ItemKind};
@@ -369,7 +369,7 @@ fn append_path(bytes: &mut Vec<u8>, path: &[u8]) -> Result<(u32, u32), &'static 
     let at = u32::try_from(bytes.len()).map_err(|_| TOO_LONG)?;
     let len = u32::try_from(path.len()).map_err(|_| TOO_LONG)?;
     let end = at.checked_add(len).ok_or(TOO_LONG)?;
-    bytes.try_reserve(path.len()).map_err(|_| "could not reserve space for record paths")?;
+    bytes.reserve(path.len());
     bytes.extend_from_slice(path);
     Ok((at, end))
 }
@@ -939,7 +939,7 @@ pub(crate) fn outline_file(root: &Path, job: &Job<'_>) -> Result<Result<Record, 
             // Its syntax errors are its record's alone. What it reads of its
             // file and of other files is in its read list (its file's `Surface`, each head's
             // `Signature`), not in its key (D114).
-            let mut bodies = GuardedVec::new();
+            let mut bodies = Vec::new();
             for item in outline.items() {
                 if let Some(body) = checked_body(&outline, item) {
                     let name = body_name(job.name, &outline, item, text);
@@ -1487,13 +1487,13 @@ fn module_file<'t>(
     outline: &blaze_zir::file_items::Outline,
     item: &blaze_surface::Item,
     segment: Segment<'t>,
-) -> Result<GuardedVec<u8>, &'static str> {
+) -> Result<Vec<u8>, &'static str> {
     let (dir, stem) = match path.rfind('/') {
         Some(at) => (&path[..at], &path[at + 1..]),
         None => ("", path),
     };
     // The enclosing inline modules, innermost first.
-    let mut chain = GuardedVec::new();
+    let mut chain = Vec::new();
     let mut parent = item.parent;
     while let Some(at) = parent {
         let entry = outline.item(at);
@@ -1507,7 +1507,7 @@ fn module_file<'t>(
         });
         parent = entry.parent;
     }
-    let mut out = GuardedVec::from_slice(dir.as_bytes());
+    let mut out = dir.as_bytes().to_vec();
     let file_relative = chain.is_empty() && matches!(segment, Segment::Attr(_));
     if !owns_dir && !file_relative {
         push_segment(&mut out, edition::strip_source_ext(stem).map_or(stem, |(s, _)| s));
@@ -1559,11 +1559,7 @@ fn is_include(call: &str) -> bool {
 /// `Unlisted`). Debt: the part is opened as a `#[path]` file is, so a `mod x;` line INSIDE an
 /// included file is looked for beside it, where rustc looks from the including module's
 /// directory; the names step's read of the other place is then `Unlisted`, never quiet.
-fn included_file(
-    path: &str,
-    call: &str,
-    input: &str,
-) -> Option<Result<GuardedVec<u8>, &'static str>> {
+fn included_file(path: &str, call: &str, input: &str) -> Option<Result<Vec<u8>, &'static str>> {
     if !is_include(call) {
         return None;
     }
@@ -1588,8 +1584,8 @@ fn included_file(
 }
 
 /// A `#[path]` string literal's value: `"..."` with its escapes, or a raw `r#"..."#`.
-fn path_literal(literal: &str) -> Result<GuardedVec<u8>, &'static str> {
-    let mut out = GuardedVec::new();
+fn path_literal(literal: &str) -> Result<Vec<u8>, &'static str> {
+    let mut out = Vec::new();
     if let Some(raw) = literal.strip_prefix('r') {
         let hashes = raw.len() - raw.trim_start_matches('#').len();
         let body = raw[hashes..].strip_prefix('"').ok_or("a `#[path]` that is no string")?;
@@ -1631,7 +1627,7 @@ fn path_literal(literal: &str) -> Result<GuardedVec<u8>, &'static str> {
 
 /// `rel` joined onto the checkout-relative directory `out`, `.` and `..` resolved: a path that
 /// is absolute or climbs out of the checkout is refused (it would read outside what is built).
-fn join(out: &mut GuardedVec<u8>, rel: &[u8]) -> Result<(), &'static str> {
+fn join(out: &mut Vec<u8>, rel: &[u8]) -> Result<(), &'static str> {
     if rel.first() == Some(&b'/') {
         return Err("an absolute `#[path]`: a module's file is in the checkout");
     }
@@ -1663,13 +1659,13 @@ fn join(out: &mut GuardedVec<u8>, rel: &[u8]) -> Result<(), &'static str> {
 /// included file above the checkout root), normalizing `.` and `..` lexically and preserving
 /// leading `..` segments that climb above the checkout root (issue #1638). Refuses absolute
 /// paths and paths that leave no filename beneath the reached ancestor.
-fn join_allow_above(dir: &[u8], literal: &str) -> Result<GuardedVec<u8>, &'static str> {
+fn join_allow_above(dir: &[u8], literal: &str) -> Result<Vec<u8>, &'static str> {
     let rel = path_literal(literal)?;
     if rel.first() == Some(&b'/') {
         return Err("an absolute include path");
     }
     let mut up: usize = 0;
-    let mut segs = GuardedVec::new();
+    let mut segs = Vec::new();
     for part in dir.split(|b| *b == b'/').chain(rel.split(|b| *b == b'/')) {
         match part {
             b"" | b"." => {}
@@ -1684,7 +1680,7 @@ fn join_allow_above(dir: &[u8], literal: &str) -> Result<GuardedVec<u8>, &'stati
     if segs.is_empty() || up > usize::from(u8::MAX) {
         return Err("include path names no file");
     }
-    let mut out = GuardedVec::new();
+    let mut out = Vec::new();
     for _ in 0..up {
         if !out.is_empty() {
             out.push(b'/');
@@ -1700,7 +1696,7 @@ fn join_allow_above(dir: &[u8], literal: &str) -> Result<GuardedVec<u8>, &'stati
     Ok(out)
 }
 
-fn push_segment(out: &mut GuardedVec<u8>, segment: &str) {
+fn push_segment(out: &mut Vec<u8>, segment: &str) {
     if !out.is_empty() {
         out.push(b'/');
     }

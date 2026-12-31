@@ -12,7 +12,7 @@ use blaze_report::frame::{
     Caps, Closing, Counts, Coverage, Edit, Finding, Fixes, Form, Input, LINK_FILE, Mark, Source,
     closing as closing_line, render,
 };
-use blaze_run::guarded::GuardedVec;
+
 use std::string::String;
 
 use crate::fix::{Change, Id, Listed};
@@ -86,27 +86,27 @@ pub(crate) struct Shown<'f> {
     pub(crate) output_only: bool,
     pub(crate) replay_fixes: Vec<String>,
     /// The request's findings, placed in today's text, with their ids and fixes.
-    pub(crate) listed: GuardedVec<Listed<'f>>,
+    pub(crate) listed: Vec<Listed<'f>>,
     /// The ids of the findings printed with a fix: the plain closing line's command.
-    pub(crate) fixes: GuardedVec<Id>,
+    pub(crate) fixes: Vec<Id>,
     /// The checkout's absolute path: a frame's header links to `root/path`.
     root: &'f str,
     /// The files drawn in, by their name's subject: one count a file, whichever stage found it.
-    files: GuardedVec<blaze_ids::ContentId>,
+    files: Vec<blaze_ids::ContentId>,
     /// How many bodies said their types were not checked (body_types.rs): the types stage then
     /// did not run, whatever else was found (main.rs `close`).
     pub(crate) types_unchecked: u32,
     /// Each item the check could not check, with its cause (not_checked/items.rs `keep`): the
     /// cause lines, the summary line and the exit status (main.rs `close`). Its words are the
     /// listed finding's, borrowed: a row here is three borrows, nothing copied.
-    pub(crate) unchecked: GuardedVec<crate::not_checked::items::Unchecked<'f>>,
+    pub(crate) unchecked: Vec<crate::not_checked::items::Unchecked<'f>>,
     /// How many bodies said their moves and borrows were not checked (body_types.rs
     /// `BORROWS_NOT_CHECKED`): with `BORROWS_ARE_ERRORS`, the borrows stage then did not run.
     pub(crate) borrows_unchecked: u32,
     /// Each task not run because an input it reads could not be made (work.rs `NOT_RUN`), with
     /// its cause (not_checked/tasks.rs `keep`): one line a cause and the exit status (main.rs
     /// `close`); never drawn or counted one by one.
-    pub(crate) not_run: GuardedVec<crate::not_checked::tasks::NotRun<'f>>,
+    pub(crate) not_run: Vec<crate::not_checked::tasks::NotRun<'f>>,
     /// The command's lint step (lints.rs `lints_of`): a lint finding's level is its levels' at
     /// print time (rule 81), never stored. `Step::Rust` until the command sets it.
     pub(crate) lints: blaze_lint::Step,
@@ -147,14 +147,14 @@ impl<'f> Shown<'f> {
             quiet_when_clean: false,
             output_only: false,
             replay_fixes: Vec::new(),
-            listed: GuardedVec::new(),
-            fixes: GuardedVec::new(),
+            listed: Vec::new(),
+            fixes: Vec::new(),
             root,
-            files: GuardedVec::new(),
+            files: Vec::new(),
             types_unchecked: 0,
-            unchecked: GuardedVec::new(),
+            unchecked: Vec::new(),
             borrows_unchecked: 0,
-            not_run: GuardedVec::new(),
+            not_run: Vec::new(),
             lints: blaze_lint::Step::Rust,
             each: false,
             verbose: false,
@@ -440,17 +440,17 @@ struct OfEdition {
     /// Each item's (chain, order in the outline), sorted: made when the file holds more
     /// than one finding, so an item's chain is hashed once a file, not once a finding. The first
     /// of a chain in the outline's order is what `work::item_by_chain` finds.
-    chains: Option<GuardedVec<(u64, usize)>>,
+    chains: Option<Vec<(u64, usize)>>,
     /// The file's tokens in this edition (parser `file_tokens`): each key token's and each plain
     /// comment's (start, length) from the file's start.
-    tokens: Option<(GuardedVec<(u32, u32)>, GuardedVec<(u32, u32)>)>,
+    tokens: Option<(Vec<(u32, u32)>, Vec<(u32, u32)>)>,
 }
 
 /// The range today of the item whose chain is `chain` in `outline` (`work::item_by_chain`),
 /// from the file's chain table when `many` findings ask, made once.
 fn item_range(
     outline: &blaze_zir::file_items::Outline,
-    chains: &mut Option<GuardedVec<(u64, usize)>>,
+    chains: &mut Option<Vec<(u64, usize)>>,
     text: &str,
     chain: u64,
     many: bool,
@@ -460,7 +460,7 @@ fn item_range(
     }
     let table = chains.get_or_insert_with(|| {
         let items = outline.items();
-        let mut table = GuardedVec::with_capacity(items.len());
+        let mut table = Vec::with_capacity(items.len());
         table.extend(
             items
                 .iter()
@@ -646,17 +646,10 @@ pub(crate) fn list_observing<'f>(
     wanted: &[Wanted<'f>],
     placing: &mut Placing,
     storage: &'f RenderStorage,
-    into: &mut GuardedVec<Listed<'f>>,
+    into: &mut Vec<Listed<'f>>,
     observe: impl Fn(&str, &[u8]) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
     list_some(root, prints, wanted, placing, storage, into, observe, |_| true)
-}
-
-/// The command's frame had no room for a listing.
-fn no_room() -> CliError {
-    CliError::Text {
-        what: "the command's frame has no room to list its findings: a finding takes a `Listed`, its words and (once a file) its path there",
-    }
 }
 
 /// [`list_observing`] placing only the findings of the files `only` takes (and of no file,
@@ -670,12 +663,12 @@ pub(crate) fn list_some<'f>(
     wanted: &[Wanted<'f>],
     placing: &mut Placing,
     storage: &'f RenderStorage,
-    into: &mut GuardedVec<Listed<'f>>,
+    into: &mut Vec<Listed<'f>>,
     observe: impl Fn(&str, &[u8]) -> Result<(), CliError>,
     only: impl Fn(Option<&str>) -> bool,
 ) -> Result<(), CliError> {
     let first = into.len();
-    into.try_reserve(prints.len()).map_err(|_| no_room())?;
+    into.reserve(prints.len());
     let no_text = crate::fix::text_id(&[]);
     // Each finding at its own index, first as counted ([`counted`]: nothing made); the placed
     // ones are overwritten below.
@@ -705,8 +698,8 @@ pub(crate) fn place_listed<'f>(
     }
     // The placed, by file (stable: a file's findings stay in the order they came), the
     // fileless first.
-    let mut order = GuardedVec::new();
-    order.try_reserve(prints.len()).map_err(|_| no_room())?;
+    let mut order = Vec::new();
+    order.reserve(prints.len());
     order.extend((0..prints.len()).filter(|&i| only(wanted[i].path)));
     order.sort_by_key(|&i| wanted[i].path);
     for run in crate::adjacent_runs(order.as_slice(), |&a, &b| wanted[a].path == wanted[b].path) {
@@ -789,8 +782,7 @@ pub(crate) fn place_listed<'f>(
                                     // The file's one lex in this edition, kept for every place of it.
                                     if tokens.is_none() {
                                         placing.lexed = placing.lexed.saturating_add(1);
-                                        let (mut keys, mut comments) =
-                                            (GuardedVec::new(), GuardedVec::new());
+                                        let (mut keys, mut comments) = (Vec::new(), Vec::new());
                                         parser::token_key::file_tokens(
                                             text,
                                             crate::work::parser_edition(edition),

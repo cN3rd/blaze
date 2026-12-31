@@ -1782,17 +1782,16 @@ mod sealed {
 #[cfg(test)]
 mod extent_tests {
     use super::*;
-    use blaze_run::guarded::GuardedVec;
 
     // Deliberately unaligned data, a complete cold stub block and a block with no stubs.
-    fn image(page: usize) -> GuardedVec<u8> {
+    fn image(page: usize) -> Vec<u8> {
         let g = Geometry::for_page_size(page).expect("test geometry");
         let word = |n: usize| u32::try_from(n).expect("fixture length fits");
         let area = 4 * page + 8;
         let data = page + 8;
         let count = 6 * page / ARCH_STUB;
         let slots = HEADER_LEN + area + data;
-        let mut bytes = { GuardedVec::from_elem(0u8, slots + count * SLOT_ROW_LEN) };
+        let mut bytes = { Vec::from_iter(core::iter::repeat_n(0u8, slots + count * SLOT_ROW_LEN)) };
         for (off, word) in [
             (36, g.page_size),
             (40, g.area_start),

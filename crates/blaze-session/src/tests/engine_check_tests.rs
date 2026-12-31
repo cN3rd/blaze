@@ -4626,7 +4626,7 @@ fn corrupt_answer(
         for (k, b) in encoded.puts.iter() {
             store.put_local(*k, b).expect("put poisoned page");
         }
-        let mut page_indexes = blaze_run::guarded::GuardedVec::new();
+        let mut page_indexes = Vec::new();
         for (page, _) in encoded.page_records() {
             let cas_page = blaze_cas::Key(page.0);
             let beside = lent.index_beside(cas_page, &[cas_page]).expect("index poisoned page");
@@ -4634,7 +4634,7 @@ fn corrupt_answer(
         }
         page_indexes.sort_unstable();
         page_indexes.dedup();
-        let mut direct = blaze_run::guarded::GuardedVec::new();
+        let mut direct = Vec::new();
         direct.push(blaze_cas::Key(encoded.root.0));
         direct.extend(encoded.tree_keys().iter().map(|k| blaze_cas::Key(k.0)));
         direct.push(blaze_cas::Key(ptr.lines.0));
@@ -4642,7 +4642,7 @@ fn corrupt_answer(
 
         // Re-seal pointer pointing at `encoded.root` with `Headers::Absent` so `last.header()`
         // reads directly from the poisoned page.
-        let mut ptr_bytes = blaze_run::guarded::GuardedVec::new();
+        let mut ptr_bytes = Vec::new();
         ptr_bytes.extend_from_slice(crate::engine_answer::POINTER_MAGIC);
         ptr_bytes.extend_from_slice(&encoded.root.0.0);
         ptr_bytes.extend_from_slice(&ptr.lines.0.0);

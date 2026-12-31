@@ -764,7 +764,7 @@ pub(crate) fn launch_env<'e>(
     env: impl Iterator<Item = (&'e str, &'e str)>,
     store: &'e str,
     entry: &'e str,
-    out: &mut blaze_run::guarded::GuardedVec<(&'e str, &'e str)>,
+    out: &mut Vec<(&'e str, &'e str)>,
 ) {
     // BLAZE_LAUNCH_NATIVE, BLAZE_LAUNCH_IMAGE, BLAZE_LAUNCH_IMAGE_DIGEST and BLAZE_LAUNCH_TELEMETRY
     // are the parent's word alone: one of the command's own is never passed on.

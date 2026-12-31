@@ -29,11 +29,11 @@ use super::{Compiled, Config, Effect, Error, FastRecord, Function, Parent, Row, 
 #[cfg(test)]
 use crate::Plant;
 use crate::first_call::Symbol;
-use crate::guarded::GuardedVec;
 use crate::tier::Inlined;
 use crate::{
     CodeRef, CompileError, Hooks, InstanceKey, Nanos, RecordKey, SlotId, ThreadId, Tier, Why,
 };
+use alloc::vec::Vec;
 
 /// The program's manifest as the parent reads it: which function a code record's symbol names.
 /// A pure lookup (the manifest is a record of this snapshot); `None` when it names none.
@@ -89,7 +89,7 @@ impl Names {
 
     /// Slots survive refusal. Only declarations staged by this call failed
     /// to reach the child, so a retry must tell those pairs again.
-    fn discard_declarations(&mut self, out: &mut GuardedVec<Effect>, first: usize) {
+    fn discard_declarations(&mut self, out: &mut Vec<Effect>, first: usize) {
         for effect in out.iter().skip(first) {
             if let Effect::Declare { symbol, .. } = effect {
                 self.told.remove(symbol);
@@ -162,7 +162,7 @@ impl Parent {
         symbol: Symbol,
         resolve: &impl Resolve,
 
-        told: &mut GuardedVec<Effect>,
+        told: &mut Vec<Effect>,
     ) -> Result<Result<SlotId, Symbol>, Error> {
         let Some(function) = resolve.resolve(symbol) else {
             return Ok(Err(symbol));
@@ -182,8 +182,8 @@ impl Parent {
         targets: &[Symbol],
         resolve: &impl Resolve,
 
-        callees: &mut GuardedVec<SlotId>,
-        told: &mut GuardedVec<Effect>,
+        callees: &mut Vec<SlotId>,
+        told: &mut Vec<Effect>,
     ) -> Result<Result<(), Symbol>, Error> {
         for target in targets {
             match self.name(*target, resolve, told) {
@@ -209,7 +209,7 @@ impl Parent {
         resolve: &impl Resolve,
         now: Nanos,
 
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         let first = out.len();
         match self.name(symbol, resolve, out)? {
@@ -235,7 +235,7 @@ impl Parent {
         found: Option<Named<'_>>,
         resolve: &impl Resolve,
 
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let State::Looking { .. } = self.state(slot) else {
@@ -249,8 +249,8 @@ impl Parent {
             Some(optimized) => (Tier::Optimized, optimized.code, optimized.targets),
             None => (Tier::Fast, found.fast, found.targets),
         };
-        let mut callees = GuardedVec::with_capacity(targets.len());
-        let mut told = GuardedVec::new();
+        let mut callees = Vec::with_capacity(targets.len());
+        let mut told = Vec::new();
         if let Err(symbol) = self.name_all(targets, resolve, &mut callees, &mut told)? {
             out.extend_from_slice(&told);
             let error = CompileError {
@@ -286,7 +286,7 @@ impl Parent {
         now: Nanos,
         resolve: &impl Resolve,
 
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         let (code, targets) = match ended {
             CompiledNamed::Need(keys) => {
@@ -307,13 +307,13 @@ impl Parent {
             | State::Ready { .. }
             | State::Failed { compiling: None, .. } => return Err(Error::NotCompiling { slot }),
         }
-        let mut callees = GuardedVec::with_capacity(targets.len());
-        let mut told = GuardedVec::new();
+        let mut callees = Vec::with_capacity(targets.len());
+        let mut told = Vec::new();
         if let Err(symbol) = self.name_all(targets, resolve, &mut callees, &mut told)? {
             out.extend_from_slice(&told);
             return self.compiled(slot, Compiled::Failed(Why::Unresolved { symbol }), now, out);
         }
-        let record = FastRecord { code, callees, reads: GuardedVec::new() };
+        let record = FastRecord { code, callees, reads: Vec::new() };
         #[cfg(test)]
         let late = self.plant == Plant::PublishBeforeTell;
         #[cfg(not(test))]

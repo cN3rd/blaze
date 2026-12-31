@@ -17,8 +17,6 @@ use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use indexmap::IndexSet as OrderSet;
 
-use crate::guarded::GuardedVec;
-
 #[cfg(test)]
 use crate::Plant;
 use crate::{CodeId, SlotId, TestId, TestSignatureFacts, UnifiedDispatch, UnifiedTestKind};
@@ -78,7 +76,7 @@ pub struct Tests {
     /// Each known test is in exactly one of these. Dense iteration visits only unrecorded
     /// tests even after a large suite has run all but one test.
     unrecorded: OrderSet<TestId, FixedState>,
-    recorded: Map<TestId, (Verdict, GuardedVec<CodeId>), FixedState>,
+    recorded: Map<TestId, (Verdict, Vec<CodeId>), FixedState>,
     /// From each identity to the unique tests that entered it. Hashed: every record adds a
     /// posting for each body it entered, thousands in no order, which a sorted vector would shift for.
     postings: Map<CodeId, OrderSet<TestId, FixedState>, FixedState>,
@@ -177,7 +175,7 @@ impl Tests {
     }
 
     fn record_verified(&mut self, test: TestId, verdict: Verdict, entered: &[CodeId]) {
-        let kept = GuardedVec::from_slice(entered);
+        let kept = entered.to_vec();
         // A record may be the first mention of this test.
         self.declare(test);
         self.unrecorded.swap_remove(&test);

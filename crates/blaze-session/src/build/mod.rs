@@ -1191,7 +1191,7 @@ fn export_program_core<'f>(
     let edge_cache_hits = walk.edge_cache_hits();
     let walked_target_bodies = if standing.defer_target_bodies {
         let crate_count = blaze_world::crate_list::CrateGraph::len(list);
-        let mut walked_target_items = blaze_run::guarded::GuardedVec::new();
+        let mut walked_target_items = Vec::new();
         for row in 0..walk.len() {
             let item = walk.tabled(row);
             let b = item.0.to_be_bytes();

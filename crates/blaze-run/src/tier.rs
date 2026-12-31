@@ -36,7 +36,6 @@ use alloc::{
 
 #[cfg(test)]
 use crate::Plant;
-use crate::guarded::GuardedVec;
 use crate::{CodeId, CodeRef, CompileError, InstanceKey, Made, RecordKey, SlotId, Snapshot, Why};
 
 /// One slot as the tier sees it.
@@ -56,7 +55,7 @@ pub struct Inlined {
 /// What the optimizer made of one function: its code record, and every callee body in it.
 pub struct Optimized {
     pub code: CodeRef,
-    pub inlined: GuardedVec<Inlined>,
+    pub inlined: Vec<Inlined>,
 }
 
 /// A callee the optimizer may inline: its instance, whose body it reads by key, and that body's
@@ -245,9 +244,9 @@ pub struct Tier {
     records: BTreeMap<SlotId, Optimized>,
     /// Hashed, not sorted: every record adds a key for each body it absorbed, in no order, so a
     /// sorted vector would shift its tail on almost every insert.
-    inlined_into: Map<CodeId, GuardedVec<SlotId>, FixedState>,
+    inlined_into: Map<CodeId, Vec<SlotId>, FixedState>,
     /// Each record being made, and the jobs that lack it: the few in flight.
-    making: BTreeMap<RecordKey, GuardedVec<SlotId>>,
+    making: BTreeMap<RecordKey, Vec<SlotId>>,
 }
 
 impl Tier {
@@ -258,7 +257,7 @@ impl Tier {
         }
         let count = slots as usize;
         let mut rows = Vec::new();
-        rows.try_reserve(count).map_err(|_| Error::Config { what: "cannot reserve tier table" })?;
+        rows.reserve(count);
         rows.resize(count, Row { state: State::Fast, instance: None });
         Ok(Tier {
             slots: rows,
@@ -293,7 +292,7 @@ impl Tier {
         &mut self,
         slot: SlotId,
         instance: InstanceKey,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         let slots = u32::try_from(self.slots.len()).unwrap_or(u32::MAX);
         let snapshot = self.snapshot;
@@ -309,7 +308,7 @@ impl Tier {
         self.pump(out)
     }
 
-    fn pump(&mut self, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
+    fn pump(&mut self, out: &mut Vec<Effect>) -> Result<(), Error> {
         while self.running < self.workers {
             let Some(slot) = self.queue.pop_front() else { break };
             let State::Queued { snapshot } = *self.state(slot)? else { continue };
@@ -327,12 +326,7 @@ impl Tier {
     }
 
     /// The end of one entry of `job`.
-    pub fn done(
-        &mut self,
-        job: Job,
-        ended: Ended<'_>,
-        out: &mut GuardedVec<Effect>,
-    ) -> Result<(), Error> {
+    pub fn done(&mut self, job: Job, ended: Ended<'_>, out: &mut Vec<Effect>) -> Result<(), Error> {
         let Job { slot, snapshot, instance } = job;
         if self.slots.get(slot.index()).map(|row| &row.state)
             != Some(&State::Optimizing { snapshot })
@@ -349,8 +343,7 @@ impl Tier {
         match ended {
             Ended::Record(optimized) => {
                 for each in &optimized.inlined {
-                    let callers =
-                        self.inlined_into.entry(each.code).or_insert_with(|| GuardedVec::new());
+                    let callers = self.inlined_into.entry(each.code).or_insert_with(|| Vec::new());
                     // Only this call can append this slot. Repeated uses of the same
                     // code in its record therefore always find it at the tail.
                     if callers.last() != Some(&slot) {
@@ -377,7 +370,7 @@ impl Tier {
                         Some(jobs) if jobs.last() == Some(&slot) => continue,
                         Some(jobs) => jobs.push(slot),
                         None => {
-                            let mut jobs = GuardedVec::new();
+                            let mut jobs = Vec::new();
                             jobs.push(slot);
                             self.making.insert(*key, jobs);
                             out.push(Effect::Make { key: *key });
@@ -402,7 +395,7 @@ impl Tier {
         &mut self,
         key: RecordKey,
         result: Result<(), Why>,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         let jobs = { self.making.remove(&key) };
         let Some(jobs) = jobs else {

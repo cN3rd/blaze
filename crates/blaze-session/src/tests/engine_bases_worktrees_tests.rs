@@ -337,7 +337,7 @@ fn stale_older_format_answer_in_worktree_falls_back_to_current_base() {
         let held = lent.get(&CasKey(current_key.0)).expect("store").expect("sealed pointer");
         let (pointer, leaves) =
             crate::seal::open(held.bytes, crate::seal::Plant::None).expect("valid seal");
-        let mut stale_ptr = blaze_run::guarded::GuardedVec::from_slice(pointer);
+        let mut stale_ptr = pointer.to_vec();
         stale_ptr[..4].copy_from_slice(b"BELA");
         let sealed = crate::seal::seal(&stale_ptr, leaves).expect("seal stale ptr");
         drop(stale_ptr);

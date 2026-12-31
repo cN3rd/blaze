@@ -32,7 +32,6 @@ use alloc::{collections::BTreeMap, vec::Vec};
 
 #[cfg(test)]
 use crate::Plant;
-use crate::guarded::GuardedVec;
 use crate::heat::{self, Heat};
 use crate::{CodeRef, SlotId};
 
@@ -141,12 +140,12 @@ pub struct Promote {
     config: Config,
     heat: Heat,
     /// Samples a slot, summed over the run.
-    samples: GuardedVec<u64>,
+    samples: Vec<u64>,
     /// Sampled edges summed over the run, keyed (callee, caller): a callee's callers are one range.
     edges: BTreeMap<(SlotId, SlotId), u64>,
-    ready: GuardedVec<Ready>,
+    ready: Vec<Ready>,
     /// Membership is permanent from admission, including batches refused by `place`.
-    admitted: GuardedVec<bool>,
+    admitted: Vec<bool>,
     /// The hot region's next free byte.
     next: u64,
     #[cfg(test)]
@@ -169,16 +168,10 @@ impl Promote {
         }
         let count = slots as usize;
         let heat = Heat::new(slots, heat)?;
-        let mut samples = GuardedVec::new();
-        let mut admitted = GuardedVec::new();
-        samples.try_reserve(count).map_err(|_| Error::Config {
-            what: "cannot reserve sample table",
-            value: u64::from(slots),
-        })?;
-        admitted.try_reserve(count).map_err(|_| Error::Config {
-            what: "cannot reserve admission table",
-            value: u64::from(slots),
-        })?;
+        let mut samples = Vec::new();
+        let mut admitted = Vec::new();
+        samples.reserve(count);
+        admitted.reserve(count);
         samples.resize(count, 0);
         admitted.resize(count, false);
         Ok(Promote {
@@ -186,7 +179,7 @@ impl Promote {
             heat,
             samples,
             edges: BTreeMap::new(),
-            ready: GuardedVec::new(),
+            ready: Vec::new(),
             admitted,
             next: 0,
             #[cfg(test)]
@@ -219,7 +212,7 @@ impl Promote {
         &mut self,
         rows: &[SlotSamples],
         edges: &[SlotEdge],
-        hot: &mut GuardedVec<SlotId>,
+        hot: &mut Vec<SlotId>,
     ) -> Result<(), Error> {
         for row in rows {
             self.check(row.slot)?;
@@ -273,7 +266,7 @@ impl Promote {
     /// Lays the ready batch out in the hot region in the sampled edges' order and pushes each
     /// [`Placement`] to `out`, in the order to publish them. All or nothing: a batch that does not
     /// fit is refused whole and stays ready.
-    pub fn place(&mut self, out: &mut GuardedVec<Placement>) -> Result<(), Error> {
+    pub fn place(&mut self, out: &mut Vec<Placement>) -> Result<(), Error> {
         let invalid = Error::Config {
             what: "invalid promotion cluster for batch size",
             value: (self.ready.len() as u64),
@@ -289,7 +282,7 @@ impl Promote {
         };
         // Offsets first, committed only once the whole batch fits.
         let mut next = self.next;
-        let mut laid = GuardedVec::with_capacity(order.len());
+        let mut laid = Vec::with_capacity(order.len());
         for &at in order.iter() {
             let &Ready { slot, code, len } = self.ready.get(at).ok_or(invalid)?;
             let end = next
@@ -319,7 +312,7 @@ impl Promote {
     }
 
     /// The ready batch's order, as indices into `ready` (see the module's documentation).
-    fn order(&self) -> Option<GuardedVec<usize>> {
+    fn order(&self) -> Option<Vec<usize>> {
         let count = self.ready.len();
         // The head stays at its leader's original index. Keep each cluster's
         // density with its tail so sorting never dereferences a table index.
@@ -334,7 +327,7 @@ impl Promote {
         let densest_first = |a: &Cluster, b: &Cluster| {
             denser((b.weight, b.bytes), (a.weight, a.bytes)).then(a.slot.cmp(&b.slot))
         };
-        let mut clusters = GuardedVec::with_capacity(count);
+        let mut clusters = Vec::with_capacity(count);
         for (at, record) in self.ready.iter().enumerate() {
             let weight = self.samples(record.slot)?;
             clusters.push(Cluster {
@@ -348,7 +341,7 @@ impl Promote {
         // Without sampled calls each cluster stays a singleton.
         if self.edges.is_empty() {
             clusters.sort_unstable_by(densest_first);
-            let mut order = GuardedVec::with_capacity(count);
+            let mut order = Vec::with_capacity(count);
             for cluster in clusters.iter() {
                 order.push(cluster.head);
             }
@@ -358,7 +351,7 @@ impl Promote {
         let mut by_slot = Vec::with_capacity(count);
         by_slot.extend(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)));
         by_slot.sort_unstable();
-        let mut nodes = GuardedVec::from_slice(clusters.as_slice());
+        let mut nodes = clusters.as_slice().to_vec();
         nodes.sort_unstable_by(densest_first);
         let mut leader = Vec::with_capacity(count);
         leader.extend(0..count);
@@ -419,7 +412,7 @@ impl Promote {
             }
         }
         nodes.sort_unstable_by(densest_first);
-        let mut order = GuardedVec::with_capacity(count);
+        let mut order = Vec::with_capacity(count);
         for cluster in nodes.iter() {
             let mut at = Some(cluster.head);
             while let Some(member) = at {
@@ -469,7 +462,7 @@ fn saturated_profile_weights_cannot_wrap_the_density_comparison() {
     promote.edges.insert((callee, caller), u64::MAX);
     must_ok(promote.ready(caller, CodeRef([1; 32]), u64::MAX - 1), "caller");
     must_ok(promote.ready(callee, CodeRef([2; 32]), 1), "callee");
-    let mut out = GuardedVec::new();
+    let mut out = Vec::new();
     must_ok(promote.place(&mut out), "exact fit");
     assert_eq!(out[0].slot, caller);
     assert_eq!(out[1].slot, callee);

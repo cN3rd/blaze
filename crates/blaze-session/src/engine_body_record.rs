@@ -779,7 +779,6 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
 #[cfg(test)]
 pub(crate) mod tests {
     use blaze_drive::Name;
-    use blaze_run::guarded::GuardedVec;
 
     /// A body task's name, as an error names it.
     fn a_body() -> Name {
@@ -836,7 +835,7 @@ pub(crate) mod tests {
         assert_eq!(small_key, super::typed_key(small));
 
         // Large compressible record (16 KiB): compressed into BZR1, deterministic, round-trips.
-        let mut large = GuardedVec::with_capacity(16384);
+        let mut large = Vec::with_capacity(16384);
         large.extend_from_slice(b"BZCHKD07");
         for i in 0..4094u32 {
             let entry = ((i % 8) << 16) | ((i / 32) % 16);
@@ -858,11 +857,11 @@ pub(crate) mod tests {
 
     /// Minimal valid `CheckedRecord` raw bytes with 2 type nodes (`Bool`, `Uint(U8)`) and
     /// `expr_count` `ExprTy` rows alternating between `PTy(0)` and `PTy(1)`.
-    pub(crate) fn sample_checked_bytes(expr_count: u32) -> GuardedVec<u8> {
+    pub(crate) fn sample_checked_bytes(expr_count: u32) -> Vec<u8> {
         use blaze_typeck::checked_record::{
             CHECKED_RECORD_MAGIC, COL_ALIGN, COLS, Col, HEADER_LEN,
         };
-        let mut raw = GuardedVec::new();
+        let mut raw = Vec::new();
         raw.extend_from_slice(&CHECKED_RECORD_MAGIC);
         raw.extend_from_slice(
             &u32::try_from(COLS.len()).expect("column count fits u32").to_le_bytes(),

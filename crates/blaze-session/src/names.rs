@@ -1954,7 +1954,7 @@ pub(crate) struct Names<'f> {
     /// graph stood or was made. Set once by the request's setup ([`Names::keep_script_closures`])
     /// and folded into each lookup's source ([`Names::script_module_source`]), never into the
     /// crate list: the list holds only what the graph's key covers (rule 21).
-    script_closures: core::cell::OnceCell<blaze_run::guarded::GuardedVec<(ContentId, ContentId)>>,
+    script_closures: core::cell::OnceCell<Vec<(ContentId, ContentId)>>,
     /// The world, once a task needed it ([`Names::made_or_make`]); made with the list when the
     /// graph was made this request ([`world`]).
     world: core::cell::OnceCell<NamesWorld<'f>>,
@@ -2059,7 +2059,7 @@ struct WorldData<'w> {
     script_modules: Vec<crate::script_modules::ScriptModule<'w>>,
     /// Where the world placed each locked package (proc_callers.rs): populated on the eager
     /// discovery path (`make_world`), empty on the lazy standing-list path (`make_world_from_list`).
-    placed: blaze_run::guarded::GuardedVec<(LockId, blaze_world::Place<'w>)>,
+    placed: Vec<(LockId, blaze_world::Place<'w>)>,
     /// On-demand pack opener when the world was made lazily from a standing `CrateList`
     /// (`make_world_from_list`); `None` when packs were opened eagerly into `world.texts.packs()`.
     lazy_trees: Option<std::sync::Arc<crate::body_types::SyncLazyTrees>>,
@@ -2652,7 +2652,7 @@ impl<'f> Names<'f> {
     /// by subject), once a request: a second keep is a typed refusal, never a replace.
     pub(crate) fn keep_script_closures(
         &self,
-        digests: blaze_run::guarded::GuardedVec<(ContentId, ContentId)>,
+        digests: Vec<(ContentId, ContentId)>,
     ) -> Result<(), ScriptClosure> {
         self.script_closures.set(digests).map_err(|_| ScriptClosure::KeptTwice)
     }
@@ -3043,7 +3043,7 @@ fn checkout_paths(
     lock: &Lock,
     members: &[crate::graph::CheckoutDir],
 ) -> Result<Vec<crate::graph::CheckoutDir>, NamesError> {
-    let mut by_dir = blaze_run::guarded::GuardedVec::with_capacity(members.len());
+    let mut by_dir = Vec::with_capacity(members.len());
     for entry in members.iter() {
         let package = lock.packages.get(entry.id.index()).ok_or_else(|| {
             NamesError::World(std::format!(
@@ -3152,7 +3152,7 @@ fn make_world_data<'w>(
         let lazy_trees = crate::body_types::SyncLazyTrees::new(Some(home_root), &stored)
             .map_err(|why| NamesError::World(String::from(why)))?;
         let lazy_trees = std::sync::Arc::new(lazy_trees);
-        (world, blaze_run::guarded::GuardedVec::new(), Some(lazy_trees))
+        (world, Vec::new(), Some(lazy_trees))
     } else {
         let mut sources = {
             StoreSources::new(

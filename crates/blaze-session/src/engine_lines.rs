@@ -4111,7 +4111,7 @@ mod section_tests {
         // Build a valid BEFC Lines record whose uncompressed size exceeds 64 MiB (~65 MiB) using
         // repetitive UTF-8 note text so Level::Fast compresses and decompresses it in milliseconds.
         let mut lines = Lines::builder_in();
-        let mut chunk = blaze_run::guarded::GuardedVec::new();
+        let mut chunk = Vec::new();
         chunk.resize(1 << 20, b'a');
         for i in 0u32..65 {
             let name =

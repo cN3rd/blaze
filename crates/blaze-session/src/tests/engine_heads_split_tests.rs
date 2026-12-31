@@ -90,7 +90,7 @@ fn head_rows(io: &TestWorld) -> (blaze_ids::ContentId, u32) {
     let mut err = std::vec::Vec::new();
     let judged =
         crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
-            let mut each = blaze_run::guarded::GuardedVec::new();
+            let mut each = Vec::new();
             for (name, row) in kept
                 .answer
                 .rows

@@ -9,7 +9,7 @@ use blaze_build::compiled_world::{
 use blaze_drive::{Key, Name, record::Stored};
 use blaze_engine::Task;
 use blaze_ids::ContentId;
-use blaze_run::guarded::GuardedVec;
+
 use blaze_scope::expansion_records::Directory;
 
 use crate::{CliError, names::Resolved, store::Store};
@@ -46,8 +46,8 @@ fn scope(
     Ok((record.out, record.payload, directory))
 }
 
-fn children(directory: &Directory<'_>) -> Result<GuardedVec<ContentId>, CliError> {
-    let mut keys = GuardedVec::with_capacity(directory.len());
+fn children(directory: &Directory<'_>) -> Result<Vec<ContentId>, CliError> {
+    let mut keys = Vec::with_capacity(directory.len());
     for at in 0..directory.len() {
         let child = directory
             .entry_at(at)
@@ -135,7 +135,7 @@ impl Fresh {
             .ok_or_else(|| CliError::Text {
                 what: "global Names record exceeds the address space",
             })?;
-        let mut record = GuardedVec::with_capacity(len);
+        let mut record = Vec::with_capacity(len);
         record.extend_from_slice(head);
         record.extend_from_slice(payload);
         let count = extras
@@ -143,7 +143,7 @@ impl Fresh {
             .len()
             .checked_add(1)
             .ok_or_else(|| CliError::Text { what: "global Names record count overflow" })?;
-        let mut rows = GuardedVec::with_capacity(count);
+        let mut rows = Vec::with_capacity(count);
         rows.push(item(key.0, &record));
         for (id, bytes) in extras.records.iter() {
             rows.push(item(*id, bytes));

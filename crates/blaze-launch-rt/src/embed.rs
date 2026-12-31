@@ -1708,7 +1708,6 @@ mod tests {
     use blaze_launch::wire::Arch;
 
     use super::*;
-    use blaze_run::guarded::GuardedVec;
 
     /// Native `extern "C" fn() -> i64 { n }` machine code.
     #[cfg(target_arch = "aarch64")]
@@ -1815,13 +1814,13 @@ mod tests {
 
     /// Builds a valid, BLAKE3-verified `BZEX01` image containing multiple exported functions and
     /// one external symbol (`host_bias`) rebased into `relro`.
-    fn build_test_bzex(funcs: &[(&str, &[u8])], outside_name: &str) -> GuardedVec<u8> {
+    fn build_test_bzex(funcs: &[(&str, &[u8])], outside_name: &str) -> Vec<u8> {
         let page = crate::sys::page().expect("host page size");
         let geom = Geometry::for_page_size(page).expect("host geometry");
         let to_u32 = |v: usize| u32::try_from(v).expect("u32");
 
-        let mut area_bytes = GuardedVec::new();
-        let mut slot_ranges = GuardedVec::with_capacity(funcs.len());
+        let mut area_bytes = Vec::new();
+        let mut slot_ranges = Vec::with_capacity(funcs.len());
         for (_, code) in funcs {
             let off = area_bytes.as_slice().len().next_multiple_of(16);
             area_bytes.resize(off, 0);
@@ -1838,7 +1837,7 @@ mod tests {
         let outside_sym = CodeSymbol::of_name(outside_name).0;
         let outside_bytes = outside_name.as_bytes();
 
-        let mut buf = GuardedVec::with_capacity(1024);
+        let mut buf = Vec::with_capacity(1024);
         buf.resize(blaze_ids::extent::MANIFEST_HEADER_LEN, 0);
         buf.extend_from_slice(&0u32.to_le_bytes()); // flags
         buf.extend_from_slice(&entry_sym);
@@ -1873,7 +1872,7 @@ mod tests {
         assert_eq!(buf.as_slice().len(), crate::bzex::TABLE_START);
         buf.resize(crate::bzex::HEADER_LEN, 0);
 
-        let pad8 = |out: &mut GuardedVec<u8>| {
+        let pad8 = |out: &mut Vec<u8>| {
             let padded = out.as_slice().len().next_multiple_of(8);
             out.resize(padded, 0);
         };
@@ -1965,13 +1964,13 @@ mod tests {
     #[test]
     fn sealed_extents_survive_source_drop_and_keep_data_private() {
         let page = sys::page().expect("host page");
-        let mut body = GuardedVec::from_slice(&emit_ret_const(42));
+        let mut body = emit_ret_const(42).to_vec();
         body.resize(2 * page, 0);
         let mut bytes = build_test_bzex(&[("answer", body.as_slice())], "host_sym");
         // Extend the relro word to two pages. Only the first needs rebasing.
         // Add initialized data aligned to the same page phase as the reservation.
         let old_end = bzex::HEADER_LEN + 2 * page + 8;
-        let rows = GuardedVec::from_slice(&bytes.as_slice()[old_end..]);
+        let rows = bytes.as_slice()[old_end..].to_vec();
         bytes.truncate(old_end);
         bytes.resize(bzex::HEADER_LEN + 4 * page, 0);
         bytes.resize(bzex::HEADER_LEN + 5 * page, 0x31);
@@ -2086,8 +2085,12 @@ mod tests {
             rt.reload_records(&[a, b, c], ReloadMode::Independent),
             Err(EmbedError::Driver(_))
         ));
-        let large =
-            { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes())) };
+        let large = {
+            Vec::from_iter(core::iter::repeat_n(
+                0u8,
+                usize::from_ne_bytes(opts.area_bytes.to_ne_bytes()),
+            ))
+        };
         let large_id = RecordId(*blake3::hash(large.as_slice()).as_bytes());
         let too_big = ReloadItem::raw_code("large", large_id, large.as_slice(), 16, Tier::Zero);
         assert!(matches!(
@@ -2234,7 +2237,7 @@ mod tests {
         )
         .expect("local boot manifest");
         let local_id = RecordId(ManifestHeader::parse(&header).expect("header").root);
-        let mut local = GuardedVec::from_slice(&header);
+        let mut local = header.to_vec();
         local.extend_from_slice(&key);
         local.extend_from_slice(&table);
 

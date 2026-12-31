@@ -333,40 +333,39 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
             }
             Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
         };
-        let mut rows: blaze_run::guarded::GuardedVec<(Name, Cell, ContentId)> =
-            match self.answer.observations(scope) {
-                Ok(Some(seen)) => {
-                    let mut v = blaze_run::guarded::GuardedVec::with_capacity(seen.len());
-                    for (id, saw) in seen {
+        let mut rows: Vec<(Name, Cell, ContentId)> = match self.answer.observations(scope) {
+            Ok(Some(seen)) => {
+                let mut v = Vec::with_capacity(seen.len());
+                for (id, saw) in seen {
+                    v.push((id.of, id.cell, saw));
+                }
+                v
+            }
+            Ok(None) => match self.answer.read_cells(scope) {
+                Ok(Some(reads)) => {
+                    let row_serial = blaze_answer::Serial(row.serial.0);
+                    let mut v = Vec::with_capacity(reads.len());
+                    for id in reads {
+                        let now = self.answer.cell(&id);
+                        let saw = if LastAnswer::moved(self.answer, id) <= row_serial {
+                            now
+                        } else if now == blaze_drive::key::ABSENT {
+                            ContentId([0xFF; 32])
+                        } else {
+                            blaze_drive::key::ABSENT
+                        };
                         v.push((id.of, id.cell, saw));
                     }
                     v
                 }
-                Ok(None) => match self.answer.read_cells(scope) {
-                    Ok(Some(reads)) => {
-                        let row_serial = blaze_answer::Serial(row.serial.0);
-                        let mut v = blaze_run::guarded::GuardedVec::with_capacity(reads.len());
-                        for id in reads {
-                            let now = self.answer.cell(&id);
-                            let saw = if LastAnswer::moved(self.answer, id) <= row_serial {
-                                now
-                            } else if now == blaze_drive::key::ABSENT {
-                                ContentId([0xFF; 32])
-                            } else {
-                                blaze_drive::key::ABSENT
-                            };
-                            v.push((id.of, id.cell, saw));
-                        }
-                        v
-                    }
-                    Ok(None) => {
-                        self.refused(scope)?;
-                        return Ok(None);
-                    }
-                    Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
-                },
+                Ok(None) => {
+                    self.refused(scope)?;
+                    return Ok(None);
+                }
                 Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
-            };
+            },
+            Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
+        };
         rows.sort_unstable();
         let mut h = blaze_ids::Hasher::new(crate::run_ids::CHECKOUT_DEP_DIGEST_DOMAIN);
         h.id(&row.out);

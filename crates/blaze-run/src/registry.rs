@@ -17,7 +17,6 @@ use alloc::vec::Vec;
 
 #[cfg(test)]
 use crate::Plant;
-use crate::guarded::GuardedVec;
 use crate::{CheckoutKey, InstanceKey, Nanos, TestId};
 
 /// A process id.
@@ -195,7 +194,7 @@ impl Registry {
         }
     }
 
-    pub fn register(&mut self, entry: &Entry, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
+    pub fn register(&mut self, entry: &Entry, out: &mut Vec<Effect>) -> Result<(), Error> {
         if let Some(name) = self.me {
             return Err(Error::Twice { name });
         }
@@ -204,14 +203,14 @@ impl Registry {
         Ok(())
     }
 
-    pub fn unregister(&mut self, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
+    pub fn unregister(&mut self, out: &mut Vec<Effect>) -> Result<(), Error> {
         let name = self.me.take().ok_or(Error::NotRegistered)?;
         out.push(Effect::Remove { name });
         Ok(())
     }
 
     /// One event of this run, for its stream.
-    pub fn say(&self, event: &RunEvent, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
+    pub fn say(&self, event: &RunEvent, out: &mut Vec<Effect>) -> Result<(), Error> {
         let name = self.me.ok_or(Error::NotRegistered)?;
         out.push(Effect::Append { name, event: *event });
         Ok(())
@@ -224,7 +223,7 @@ impl Registry {
         listing: &[(Name, &[u8])],
         processes: &P,
         live: &mut Vec<Entry>,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         for (file, bytes) in listing {
             let entry = Entry::decode(bytes).map_err(|bad| Error::BadEntry { name: *file, bad })?;

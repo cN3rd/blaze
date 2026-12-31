@@ -19,7 +19,7 @@ use blaze_ladder::run::make_one::export_lto::{
     optimize_export_all_par_with_calls,
 };
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED};
-use blaze_run::guarded::GuardedVec;
+
 use blaze_tier::record::read as read_record;
 use blaze_typeck::ItemKey;
 use std::vec::Vec;
@@ -116,7 +116,7 @@ pub(super) fn collect_lto_worker_parts<T>(
 ) -> Result<Vec<T>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError> {
     use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
-    let mut slots: GuardedVec<Option<T>> = GuardedVec::with_capacity(count);
+    let mut slots: Vec<Option<T>> = Vec::with_capacity(count);
     for _ in 0..count {
         slots.push(None);
     }
@@ -466,7 +466,7 @@ where
 
     let mut abort_guard = AbortOnDrop { state, armed: true };
     let dag_view = PublishDagOutputs { slots: outputs };
-    let mut newly_ready = GuardedVec::with_capacity(16);
+    let mut newly_ready = Vec::with_capacity(16);
     let mut local_next: Option<u32> = None;
 
     loop {
@@ -726,7 +726,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
             );
         }
 
-        let mut initial_roots = GuardedVec::new();
+        let mut initial_roots = Vec::new();
         for (u, &deg) in deps_count.iter().enumerate() {
             if deg == 0 {
                 let prio = priorities.get(u).copied().unwrap_or(0);
@@ -1090,8 +1090,8 @@ pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
     row_lir_machine: ExportLtoMachine,
     row_lir_keys: &'r [Option<[u8; 32]>],
     progress: Option<&'g CliLtoProgress<'g>>,
-    touched_program: core::cell::RefCell<GuardedVec<blaze_cas::Key>>,
-    touched_toolchain: core::cell::RefCell<GuardedVec<blaze_cas::Key>>,
+    touched_program: core::cell::RefCell<Vec<blaze_cas::Key>>,
+    touched_toolchain: core::cell::RefCell<Vec<blaze_cas::Key>>,
     io_error: core::cell::RefCell<Option<LtoCacheFault>>,
 }
 
@@ -1150,8 +1150,8 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 
             row_lir_machine,
             row_lir_keys,
             progress,
-            touched_program: core::cell::RefCell::new(GuardedVec::new()),
-            touched_toolchain: core::cell::RefCell::new(GuardedVec::new()),
+            touched_program: core::cell::RefCell::new(Vec::new()),
+            touched_toolchain: core::cell::RefCell::new(Vec::new()),
             io_error: core::cell::RefCell::new(init_fault),
         }
     }
@@ -1179,9 +1179,7 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 
         }
     }
 
-    pub(super) fn into_touched_keys(
-        self,
-    ) -> (GuardedVec<blaze_cas::Key>, GuardedVec<blaze_cas::Key>) {
+    pub(super) fn into_touched_keys(self) -> (Vec<blaze_cas::Key>, Vec<blaze_cas::Key>) {
         (self.touched_program.into_inner(), self.touched_toolchain.into_inner())
     }
 
@@ -1333,8 +1331,8 @@ impl ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_> {
             }
             local
         });
-        let mut local_items = GuardedVec::with_capacity(items.len());
-        let mut public_items = GuardedVec::new();
+        let mut local_items = Vec::with_capacity(items.len());
+        let mut public_items = Vec::new();
         let mut idx = 0usize;
         for chunk in crc_chunks {
             for crc in chunk {
@@ -1490,7 +1488,7 @@ pub(super) struct ExportLtoPhaseOut {
     pub(super) lto_bodies: usize,
     pub(super) lto_inlined: usize,
     pub(super) lto_hot_symbols: std::vec::Vec<CodeSymbol>,
-    pub(super) lto_touched_keys: GuardedVec<blaze_cas::Key>,
+    pub(super) lto_touched_keys: Vec<blaze_cas::Key>,
     pub(super) lto_touched_toolchain_any: bool,
     pub(super) extra_walked: bool,
 }
@@ -1758,7 +1756,7 @@ pub(super) fn run_export_lto_phase<'n>(
     let lto_bodies = lto_out.optimized_bodies;
     let lto_inlined = lto_out.total_inlined;
     let lto_hot_symbols = lto_out.hot_symbols;
-    let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8>)> = GuardedVec::new();
+    let mut extra_roots: Vec<(Option<usize>, ItemKey, Vec<u8>)> = Vec::new();
     let mut publish_toolchain = |row,
                                  inlined_bodies: usize,
                                  source: ToolchainOpt<'_>|

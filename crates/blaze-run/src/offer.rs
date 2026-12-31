@@ -30,7 +30,6 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
-use crate::guarded::GuardedVec;
 use crate::tier::Callee;
 use crate::{CodeId, InstanceKey};
 
@@ -96,7 +95,7 @@ pub fn offer(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,
-) -> Result<GuardedVec<Callee>, OfferError> {
+) -> Result<Vec<Callee>, OfferError> {
     offer_inner(root, graph, bound)
 }
 
@@ -127,10 +126,10 @@ fn offer_inner(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,
-) -> Result<GuardedVec<Callee>, OfferError> {
+) -> Result<Vec<Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
     let mut decided = Set::with_hasher(FixedState::default());
-    let mut taken = GuardedVec::<Callee>::new();
+    let mut taken = Vec::<Callee>::new();
     let mut heap = Vec::new();
     let mut edges = Vec::new();
     let mut running: u64 = 0;

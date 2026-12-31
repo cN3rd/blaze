@@ -253,7 +253,7 @@ pub(crate) fn changed_leaves(followed: &crate::sweep::Followed) -> SVec<Changed>
 pub(crate) fn dirty_rows(
     followed: &crate::sweep::Followed,
     marked: Option<&[bool]>,
-) -> Result<(bool, Option<blaze_run::guarded::GuardedVec<usize>>), CliError> {
+) -> Result<(bool, Option<Vec<usize>>), CliError> {
     use crate::sweep::{FACT_MOUNT, LeafKind};
     let rows = &followed.now;
     if followed.was.len() != rows.rows.len() {
@@ -270,7 +270,7 @@ pub(crate) fn dirty_rows(
             what: "the journal mark count differs from the sweep's leaf count",
         });
     }
-    let mut ids = blaze_run::guarded::GuardedVec::new();
+    let mut ids = Vec::new();
     for (kind, prefix) in
         [(LeafKind::MacroFiles, ""), (LeafKind::ScriptFile, FACT_MOUNT), (LeafKind::DepProbes, "")]
     {

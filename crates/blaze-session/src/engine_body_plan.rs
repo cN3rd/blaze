@@ -49,7 +49,7 @@ use blaze_drive::view::{MemberView, ViewKey, ViewPlan, at_view};
 use blaze_drive::{Kind, Locate, Name};
 use blaze_engine::{CellId, Task, View};
 use blaze_ids::ContentId;
-use blaze_run::guarded::GuardedVec;
+
 use blaze_scope::names_cells::{NameCell, Section};
 use blaze_world::crate_list::{CrateGraph, CrateList};
 use hashbrown::HashSet;
@@ -1339,8 +1339,8 @@ impl Outside {
     }
 
     /// The outlines no unit holds this request, by stable file name, sorted, each once.
-    fn not_held(&self) -> GuardedVec<Name> {
-        let mut files: GuardedVec<Name> = GuardedVec::new();
+    fn not_held(&self) -> Vec<Name> {
+        let mut files: Vec<Name> = Vec::new();
         files.extend(
             self.bodies.iter().filter(|one| one.2 == OutsideIs::FileNotHeld).map(|one| one.1),
         );
@@ -1353,9 +1353,9 @@ impl Outside {
     /// unit's when every outline of it ([`by_file`]: one a name it is planned by,
     /// [`outline_at_path`]) is. A file one crate holds by one name and another crate cuts by
     /// another is checked, by the first, and never noted (D191).
-    fn files(&self, outlined: &[Outlined]) -> GuardedVec<u32> {
+    fn files(&self, outlined: &[Outlined]) -> Vec<u32> {
         let not_held = self.not_held();
-        let mut files: GuardedVec<u32> = GuardedVec::new();
+        let mut files: Vec<u32> = Vec::new();
         for file in crate::adjacent_runs(&by_file(outlined), |a, b| a.0 == b.0) {
             let outside = file.iter().all(|one| {
                 outlined
@@ -1397,14 +1397,14 @@ impl Outside {
                 lines.keep(*name, block);
             }
         }
-        let mut entered_files: GuardedVec<Name> = GuardedVec::new();
+        let mut entered_files: Vec<Name> = Vec::new();
         entered_files.extend(entered);
         entered_files.sort_unstable();
         entered_files.dedup();
         let not_held = self.not_held();
         // One pass per path. A held entered outline clears the note. If no
         // entered outline holds it, keep the previous block unless all are known.
-        let mut decided: GuardedVec<(u32, bool)> = GuardedVec::new();
+        let mut decided: Vec<(u32, bool)> = Vec::new();
         for file in crate::adjacent_runs(&by_file(outlined), |a, b| a.0 == b.0) {
             let mut any = false;
             let mut all_outside = true;
@@ -1518,8 +1518,8 @@ fn bodies_of(outlined: &[Outlined], file: u32) -> usize {
 
 /// The outlines with bodies, each with its path, sorted by (path, index): a run of one path is
 /// one file's outlines, one a name it is planned by ([`outline_at_path`]).
-fn by_file<'o>(outlined: &'o [Outlined]) -> GuardedVec<(&'o [u8], u32)> {
-    let mut files: GuardedVec<(&'o [u8], u32)> = GuardedVec::with_capacity(outlined.len());
+fn by_file<'o>(outlined: &'o [Outlined]) -> Vec<(&'o [u8], u32)> {
+    let mut files: Vec<(&'o [u8], u32)> = Vec::with_capacity(outlined.len());
     for (at, one) in outlined.iter().enumerate() {
         let at = u32::try_from(at).unwrap_or(u32::MAX);
         if bodies_of(outlined, at) > 0 {
@@ -1532,8 +1532,8 @@ fn by_file<'o>(outlined: &'o [Outlined]) -> GuardedVec<(&'o [u8], u32)> {
 
 /// For each child path, the first outline of each parent path that names it.
 /// Multiple editions can name a path, so deduplicate by path, not file name.
-fn parent_paths<'o>(outlined: &'o [Outlined]) -> GuardedVec<(&'o [u8], usize)> {
-    let mut parents = GuardedVec::new();
+fn parent_paths<'o>(outlined: &'o [Outlined]) -> Vec<(&'o [u8], usize)> {
+    let mut parents = Vec::new();
     let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
     for (at, one) in outlined.iter().enumerate() {
         let Ok(record) = &one.made else { continue };
@@ -1930,10 +1930,10 @@ impl<'a> OpenedHeldBodies<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, CrateD189Parts, FoundEdge, GuardedVec, HeldBodiesLoadError, Kind, LazyReach,
-        Locate, Name, OpenedHeldBodies, OutlineReachMode, Outlined, Reach, ReachFiles, Reacher,
-        Tri, Unit, Unoutlined, ViewKey, checked_references, d189_parts_of, found_edges,
-        reached_in_mode, reached_with_found, slice_ranks,
+        ContentId, CrateD189Parts, FoundEdge, HeldBodiesLoadError, Kind, LazyReach, Locate, Name,
+        OpenedHeldBodies, OutlineReachMode, Outlined, Reach, ReachFiles, Reacher, Tri, Unit,
+        Unoutlined, Vec, ViewKey, checked_references, d189_parts_of, found_edges, reached_in_mode,
+        reached_with_found, slice_ranks,
     };
     use crate::engine_members_record as rec;
     use blaze_engine::pages::FilePlace;
@@ -2315,7 +2315,7 @@ mod tests {
 
         // 1. Ready partial outline: `swarm/main.rs` + `swarm/ui.rs` are loaded; standing sibling
         //    `docs.rs` was intentionally deferred and is absent from `outlined`.
-        let mut partial: GuardedVec<Outlined> = GuardedVec::new();
+        let mut partial: Vec<Outlined> = Vec::new();
         partial.push(make_outlined(swarm_root, b"scripts/src/bin/swarm/main.rs", &[swarm_ui]));
         partial.push(make_outlined(swarm_ui, b"scripts/src/bin/swarm/ui.rs", &[]));
         partial.sort_unstable_by(|a, b| a.name.cmp(&b.name));
@@ -2343,7 +2343,7 @@ mod tests {
 
         // Rule-3 control: if `swarm/main.rs` IS in `outlined` (edited root) but its child `ui.rs`
         // was NOT loaded, `PartialReady` MUST still fail with `Unoutlined { file: swarm_ui, root: swarm_root }`.
-        let mut incomplete_child: GuardedVec<Outlined> = GuardedVec::new();
+        let mut incomplete_child: Vec<Outlined> = Vec::new();
         incomplete_child.push(make_outlined(
             swarm_root,
             b"scripts/src/bin/swarm/main.rs",

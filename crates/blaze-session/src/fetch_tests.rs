@@ -417,7 +417,7 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
     let mut limits = Limits::REAL;
     limits.peer_race = false;
     const MANY: u32 = 650;
-    let mut units = blaze_run::guarded::GuardedVec::with_capacity(MANY as usize);
+    let mut units = Vec::with_capacity(MANY as usize);
     for i in 0..MANY {
         let mut sha = [0; 32];
         sha[..4].copy_from_slice(&i.to_le_bytes());

@@ -10,7 +10,6 @@
 //! main.rs `close` prints one line a cause and kind ([`lines`]) and fails the command.
 
 use blaze_drive::Kind;
-use blaze_run::guarded::GuardedVec;
 
 use crate::CliError;
 
@@ -28,7 +27,7 @@ pub(crate) struct NotRun<'f> {
 /// tempo check kept 14,489 copies of one cause). Words with more than the one argument are a
 /// typed refusal naming the rule (rule 3): never counted under some other cause.
 pub(crate) fn keep<'f>(
-    into: &mut GuardedVec<NotRun<'f>>,
+    into: &mut Vec<NotRun<'f>>,
     kind: Kind,
     words: &'f [u8],
 ) -> Result<(), CliError> {
@@ -39,7 +38,7 @@ pub(crate) fn keep<'f>(
         return Err(refused);
     }
     let Ok(cause) = core::str::from_utf8(words) else { return Err(refused) };
-    into.try_reserve(1).map_err(|_| CliError::Text { what: "cannot keep another task not run" })?;
+    into.reserve(1);
     into.push(NotRun { cause, kind: kind.name() });
     Ok(())
 }
@@ -52,7 +51,7 @@ pub(crate) fn lines(
     tasks: &[NotRun<'_>],
     each: &mut dyn FnMut(&str) -> Result<(), CliError>,
 ) -> Result<usize, CliError> {
-    let mut sorted = GuardedVec::from_slice(tasks);
+    let mut sorted = tasks.to_vec();
     sorted.sort_unstable();
     let text = |_: core::fmt::Error| CliError::Text { what: "a not-run line's words" };
     for group in crate::adjacent_runs(sorted.as_slice(), |a, b| a == b) {
@@ -84,7 +83,7 @@ mod tests {
     #[test]
     fn one_cause_is_one_line_with_its_count() -> Result<(), std::boxed::Box<dyn core::error::Error>>
     {
-        let mut kept: super::GuardedVec<NotRun<'_>> = super::GuardedVec::new();
+        let mut kept: Vec<NotRun<'_>> = Vec::new();
         for cause in ["the crates' inputs", "the crates' inputs", "a lock", "the crates' inputs"] {
             keep(&mut kept, Kind::BodyCheck, cause.as_bytes())?;
         }

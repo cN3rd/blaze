@@ -36,7 +36,7 @@ use blaze_ladder::code_records::{
     CodeClass, CodeKey, CodeStore, EntryError, EntryView, StoreError,
 };
 use blaze_ladder::run::make_one::export_lto::BuiltLirView;
-use blaze_run::guarded::GuardedVec;
+
 use blaze_tool_rt::home::HomeRoot;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
@@ -143,9 +143,9 @@ pub struct HomeCodeStore<'m> {
     /// toolchain-class write goes to `toolchain` instead (store/roots.rs `keep_toolchain`); a
     /// hit of either class is the program's too (a get does not know its class, and naming a
     /// toolchain record from the program root as well only keeps it longer).
-    reached: RefCell<GuardedVec<CasKey>>,
+    reached: RefCell<Vec<CasKey>>,
     /// The toolchain-class keys this run wrote: entries and pointers with their targets.
-    toolchain: GuardedVec<CasKey>,
+    toolchain: Vec<CasKey>,
     /// Generation of `lent` when this handle was opened: if no mid-walk commit or external flip
     /// moved past it, `ensure_persisted` takes an O(1) fast path.
     opened_gen: u64,
@@ -164,7 +164,7 @@ pub struct HomeCodeStore<'m> {
     /// into `lent_entries` (borrowing the newly committed segment mmap) on every mid-command
     /// commit so concurrent background GC cannot leave a `lent_pointers` target missing before
     /// `ensure_persisted` runs.
-    pending_puts: GuardedVec<CasKey>,
+    pending_puts: Vec<CasKey>,
     /// Test-only switch for the DST planted-bug control (`SkipLirPinning`): skips pinning
     /// `BLZLIR02` payloads in `put_lir_payload` / `has_and_reach_code`, reproducing the
     /// mid-walk concurrent-GC `MissingBuiltLir` bug.
@@ -187,7 +187,7 @@ pub const STALE_MANIFEST: StoreError = StoreError::Failed {
 /// A full index is always sorted and distinct. On overflow, count only distinct new keys
 /// and leave the existing set intact if the whole batch cannot fit.
 fn extend_root_keys(
-    held: &mut GuardedVec<CasKey>,
+    held: &mut Vec<CasKey>,
     keys: &[CasKey],
     key: CodeKey,
     what: &'static str,
@@ -244,11 +244,11 @@ impl<'m> HomeCodeStore<'m> {
             lent,
             flight_root: None,
             opened_gen,
-            reached: RefCell::new(GuardedVec::new()),
-            toolchain: GuardedVec::new(),
+            reached: RefCell::new(Vec::new()),
+            toolchain: Vec::new(),
             lent_entries,
             lent_pointers,
-            pending_puts: GuardedVec::new(),
+            pending_puts: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
             pin_lir_payloads: true,
         }
@@ -390,7 +390,7 @@ impl<'m> HomeCodeStore<'m> {
         } else if disk_gen == self.opened_gen {
             return Ok(0);
         }
-        let mut entries = GuardedVec::with_capacity(self.lent_entries.borrow().len());
+        let mut entries = Vec::with_capacity(self.lent_entries.borrow().len());
         for (&raw, pin) in self.lent_entries.borrow().iter() {
             entries.push((raw, pin.bytes));
         }
@@ -418,7 +418,7 @@ impl<'m> HomeCodeStore<'m> {
                 }
             }
         }
-        let mut pointers = GuardedVec::with_capacity(self.lent_pointers.borrow().len());
+        let mut pointers = Vec::with_capacity(self.lent_pointers.borrow().len());
         for (&raw, &target) in self.lent_pointers.borrow().iter() {
             pointers.push((raw, target));
         }

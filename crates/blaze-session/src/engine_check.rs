@@ -44,7 +44,7 @@ use blaze_engine::{
 };
 use blaze_manifest::layout::{Entry, ExtraKind, Layout, Need, Pass};
 use blaze_report::query::{Counts, Outcome, outcome};
-use blaze_run::guarded::GuardedVec;
+
 use blaze_unit_graph::record::ScannedKind;
 use blaze_world::crate_list::CrateGraph;
 use std::vec::Vec;
@@ -1333,7 +1333,7 @@ fn serve_target(
             // listed findings are in the request's frame, which outlives both.
             Some((_, _)) => {
                 let cap = flags.fix_words.len().max(1);
-                let mut selectors: GuardedVec<&str> = GuardedVec::with_capacity(cap);
+                let mut selectors: Vec<&str> = Vec::with_capacity(cap);
                 selectors.extend_from_slice(&flags.fix_words);
                 if selectors.is_empty() {
                     selectors.push("all");
@@ -4022,7 +4022,7 @@ fn copy_named_cas_root(
         return Err(CliError::Text { what: "a named CAS root record is not whole 32-byte keys" });
     }
     let count = held.bytes.len() / 32;
-    let mut keys: GuardedVec<blaze_cas::Key> = GuardedVec::with_capacity(count);
+    let mut keys: Vec<blaze_cas::Key> = Vec::with_capacity(count);
     for chunk in held.bytes.chunks_exact(32) {
         let mut raw = [0u8; 32];
         raw.copy_from_slice(chunk);
@@ -4458,7 +4458,7 @@ fn selection_leaf(
 
 struct SelectionGraph<'m> {
     graph: &'m [u8],
-    members: GuardedVec<(&'m str, &'m str)>,
+    members: Vec<(&'m str, &'m str)>,
     leaves: sweep::Leaves<'m>,
 }
 
@@ -4542,7 +4542,7 @@ impl<'a> SelectionProbe<'a> {
             return Ok(None);
         };
         let Ok(Some(list)) = sections.crates().map_err(|error| error) else { return Ok(None) };
-        let mut members = GuardedVec::new();
+        let mut members = Vec::new();
         for at in 0..list.len() {
             if !list.member(at) {
                 continue;
@@ -4687,12 +4687,12 @@ impl TestSelection<'_> {
 /// One match per distinct target name, with diagnostics in command-line order.
 struct TargetNames<'a> {
     asked: &'a [&'a str],
-    hits: GuardedVec<(&'a str, bool)>,
+    hits: Vec<(&'a str, bool)>,
 }
 
 impl<'a> TargetNames<'a> {
     fn new(asked: &'a [&'a str]) -> Self {
-        let mut hits = GuardedVec::with_capacity(asked.len());
+        let mut hits = Vec::with_capacity(asked.len());
         hits.extend(asked.iter().map(|&name| (name, false)));
         hits.sort_unstable();
         hits.dedup();
@@ -4742,7 +4742,7 @@ fn try_test_selection_from_stored<'f>(
     }
     let probe = SelectionProbe::new(root);
     // Prepare sorted, deduplicated candidate package list for `-p` or `RootPackage`.
-    let mut asked_pkgs: GuardedVec<&'f str> = GuardedVec::new();
+    let mut asked_pkgs: Vec<&'f str> = Vec::new();
     if let FastTestSelection::RootPackage(pkg) = fast {
         asked_pkgs.push(pkg.as_str());
     } else {
@@ -4755,7 +4755,7 @@ fn try_test_selection_from_stored<'f>(
     // Try scoped root first (when known), then whole-workspace root. Track which candidate is the
     // whole-workspace root so a cached scoped `CrateList`'s member count is never mistaken for the
     // workspace total (which would silently widen `-p <pkg>` to `CheckScope::Whole`).
-    let mut candidates: GuardedVec<(String, bool)> = GuardedVec::new();
+    let mut candidates: Vec<(String, bool)> = Vec::new();
     if !asked_pkgs.is_empty() {
         let scope = CheckScope::Test { packages: asked_pkgs.as_slice(), bin: None, bin_roots: &[] };
         candidates.push((crate::engine_answer::scoped_root_name(checkout, scope), false));
@@ -4773,7 +4773,7 @@ fn try_test_selection_from_stored<'f>(
         if total_members == 0 {
             continue;
         }
-        let mut selected: GuardedVec<(&'f str, &str)> = GuardedVec::new();
+        let mut selected: Vec<(&'f str, &str)> = Vec::new();
         if !asked_pkgs.is_empty() {
             let mut all_found = true;
             for &pkg in asked_pkgs.iter() {
@@ -4831,7 +4831,7 @@ fn selection_roots<I: IntoIterator<Item = (std::string::String, blaze_cas::Key)>
     let whole = crate::engine_answer::root_name(checkout);
     let prefix = std::fmt::format(core::format_args!("{}.s.", whole.as_str()));
     let scoped = core::iter::once_with(move || {
-        let mut names = GuardedVec::new();
+        let mut names = Vec::new();
         for (name, _) in roots() {
             if let Some(rest) = name.as_str().strip_prefix(prefix.as_str()) {
                 if !rest.is_empty() && !rest.contains('.') {
@@ -4928,7 +4928,7 @@ fn try_test_target_selection_from_stored<'f>(
         }
 
         // Resolve candidate packages with the same precedence as `run_package::test_selection`.
-        let mut selected: GuardedVec<(&str, &str)> = GuardedVec::new();
+        let mut selected: Vec<(&str, &str)> = Vec::new();
         let mut need_all_manifests = false;
         if !select.test_packages.is_empty() {
             for &pkg in select.test_packages {
@@ -4966,7 +4966,7 @@ fn try_test_target_selection_from_stored<'f>(
         let mut matched_lib = false;
         let mut matched_tests = TargetNames::new(filter.tests);
         let mut matched_bins = TargetNames::new(filter.bins);
-        let mut matched_pkgs: GuardedVec<(&str, &str)> = GuardedVec::with_capacity(units.len());
+        let mut matched_pkgs: Vec<(&str, &str)> = Vec::with_capacity(units.len());
         let mut matched_roots = Vec::with_capacity(units.len());
 
         for unit in units.iter() {
@@ -5111,9 +5111,9 @@ fn resolve_test_target_selection<'f>(
                             }
                             Need::Listing(dir) => {
                                 let listing = crate::sweep::list_dir(root, dir.as_str())?;
-                                let entries: Option<GuardedVec<Entry<'_>>> =
+                                let entries: Option<Vec<Entry<'_>>> =
                                     listing.as_ref().map(|listing| {
-                                        let mut entries = GuardedVec::with_capacity(listing.len());
+                                        let mut entries = Vec::with_capacity(listing.len());
                                         entries.extend(
                                             listing
                                                 .entries()
@@ -6262,13 +6262,13 @@ pub(crate) struct Checked {
     /// The tasks the engine entered.
     pub(crate) entered: u32,
     /// Each phase run: its tasks planned and entered.
-    pub(crate) phases: GuardedVec<(Phase, u32, u32)>,
+    pub(crate) phases: Vec<(Phase, u32, u32)>,
     /// The records put to the store, every phase's.
     pub(crate) puts: u32,
     /// Each stage's entries and how many came out the same bytes.
     pub(crate) stages: [blaze_engine::StageCount; blaze_engine::STAGES],
     /// Why tasks were entered, grouped, the most first (the profile's table, whole).
-    pub(crate) because: GuardedVec<(Because, u32)>,
+    pub(crate) because: Vec<(Because, u32)>,
     /// Each body's note in name order, and the bodies checked with no finding
     /// (engine_bodies.rs `notes`).
     pub(crate) bodies: (std::vec::Vec<std::string::String>, u32),
@@ -6996,7 +6996,7 @@ struct CheckedSetup<'f> {
     elided_macros: std::vec::Vec<blaze_ids::ContentId>,
     laid: Option<std::boxed::Box<crate::units::Laid<'f>>>,
     standing_lock: Option<crate::fetch::Lockfile<'f>>,
-    standing_members: Option<GuardedVec<crate::graph::CheckoutDir>>,
+    standing_members: Option<Vec<crate::graph::CheckoutDir>>,
     rows: Rows,
     discovered: crate::engine_units::Discovered<'f>,
     outlined: SVec<Outlined>,
@@ -7138,7 +7138,7 @@ fn open_fallback_base<'m: 'b, 'b, S: crate::store::Sharing>(
         None => whole_root,
     };
     let scoped_prefix = std::fmt::format(core::format_args!("{base_root}.s."));
-    let mut scoped_names: GuardedVec<String> = GuardedVec::new();
+    let mut scoped_names: Vec<String> = Vec::new();
     for (name, _) in lent.roots() {
         let name_str = name.as_str();
         if name_str == answer_root {
@@ -7157,7 +7157,7 @@ fn open_fallback_base<'m: 'b, 'b, S: crate::store::Sharing>(
             scoped_names.push(std::fmt::format(core::format_args!("{name_str}")));
         }
     }
-    let mut ranked = GuardedVec::new();
+    let mut ranked = Vec::new();
     let requested = if scoped_names.len() > 1 {
         crate::store::Store::map_all_for_maintenance(store)?;
         request_roots()?
@@ -8659,11 +8659,11 @@ fn checking<'f, 's: 'f>(
             // The phase path's setup (or a ready request under a test's `ready_lays_out` plant).
             #[cfg(test)]
             stack_probe::at("checking: the setup");
-            let mut today_slots: GuardedVec<(&str, sweep::Probed)> = GuardedVec::new();
-            let mut dirty_slots: Option<GuardedVec<&str>> = None;
+            let mut today_slots: Vec<(&str, sweep::Probed)> = Vec::new();
+            let mut dirty_slots: Option<Vec<&str>> = None;
             if let Some(followed) = followed_kept.as_ref() {
                 let track_dirty = base == crate::engine_ready_edit::StoredBase::Own;
-                let mut dirty = track_dirty.then(|| GuardedVec::new());
+                let mut dirty = track_dirty.then(|| Vec::new());
                 for (at, leaf) in followed.now.rows.iter().enumerate() {
                     if leaf.kind == sweep::LeafKind::Slot {
                         let path = followed.now.path(leaf);
@@ -9529,7 +9529,7 @@ fn checking<'f, 's: 'f>(
     // held in `opened.lent` BEFORE `Stage::Heads` runs or any findings are printed, so a
     // stale/evicted names record triggers `StoredRecovery` cleanly instead of failing 381+ heads
     // with `NoText` and crashing `save()`.
-    let mut restored_scopes: GuardedVec<(Name, blaze_drive::Key)> = GuardedVec::new();
+    let mut restored_scopes: Vec<(Name, blaze_drive::Key)> = Vec::new();
     if ready_woken.is_none() {
         own_frame(|| -> Result<(), CliError> {
             for task in planned
@@ -9720,7 +9720,7 @@ fn checking<'f, 's: 'f>(
             if let (Some(last), Some(stage), Some(graph)) = (stored.as_ref(), names.as_ref(), graph)
             {
                 // As `groups` makes it under `StandingMembers`: the wake's outlines and the owed bodies' files.
-                let mut moved: GuardedVec<Name> = GuardedVec::new();
+                let mut moved: Vec<Name> = Vec::new();
                 moved.extend(woken.iter().copied().filter(|name| name.kind == Kind::FileItems));
                 moved.extend(
                     entering_tasks
@@ -9811,7 +9811,7 @@ fn checking<'f, 's: 'f>(
     })?;
 
     // PHASE-MEM-DEBT(CHECKED): returned in `Checked`, which has no lifetime.
-    let mut ran = GuardedVec::new();
+    let mut ran = Vec::new();
     // What each stage's records cost this process (engine_store.rs `Ledger`).
     // Boxed ([`made_boxed`]): 3.2 KiB by value (wave-1119 t59), unboxed into `Checked` at the end.
     let mut ledger = made_boxed(crate::engine_store::Ledger::new);
@@ -9931,9 +9931,9 @@ fn checking<'f, 's: 'f>(
                 // The edit owns membership. Withholding a standing row would retire it
                 // and wake its readers. Only split out new rows, and only when a dirty
                 // entry guarantees an open batch even if every other task stands.
-                let mut initial = GuardedVec::new();
-                let mut spans = GuardedVec::new();
-                let mut edit = GuardedVec::new();
+                let mut initial = Vec::new();
+                let mut spans = Vec::new();
+                let mut edit = Vec::new();
                 if let Some(plan) = body_plan.filter(|plan| !plan.roots.is_empty()) {
                     let mut opener = false;
                     for (index, &(_, group)) in files.iter().enumerate() {
@@ -11011,7 +11011,7 @@ fn checking<'f, 's: 'f>(
         std::fs::write(root.join(print::PROFILE), text.as_bytes()).map_err(CliError::Fs)?;
         // PHASE-MEM-DEBT(CHECKED): `Checked` has no lifetime and outlives the request, so its lists
         // are on the process heap.
-        let mut kept = GuardedVec::new();
+        let mut kept = Vec::new();
         kept.extend(because.iter().copied());
         let (final_dep_skipped, final_target_skipped) =
             serving.current_plan().map_or((0, 0), DemandPlan::skipped);
@@ -11482,7 +11482,7 @@ fn lines_of<'a, 'f>(
     let mut unused_dep_keys: SVec<blaze_drive::Key> = SVec::new();
     let mut carry_standing_unused = false;
     if laid.is_some() || semantic_entered || last_lines.is_none() {
-        let mut skipped_roots: GuardedVec<&str> = GuardedVec::with_capacity(skipped.targets.len());
+        let mut skipped_roots: Vec<&str> = Vec::with_capacity(skipped.targets.len());
         for target in skipped.targets.iter() {
             if let Ok(at) = outlined.binary_search_by(|one| one.name.cmp(&target.root)) {
                 if let Some(one) = outlined.get(at) {
@@ -11873,10 +11873,10 @@ fn certificate_checked(
         failures,
         tasks: 0,
         entered: 0,
-        phases: GuardedVec::new(),
+        phases: Vec::new(),
         puts: 0,
         stages: Default::default(),
-        because: GuardedVec::new(),
+        because: Vec::new(),
         bodies: (std::vec::Vec::new(), 0),
         times: std::vec::Vec::new(),
         certified: true,
@@ -11973,7 +11973,7 @@ struct Drive<'d, 'f, 's, 'w, 'm> {
     times: &'d mut crate::engine_times::Times,
     span_times: &'d crate::engine_times::SpanTimes,
     ledger: &'d mut crate::engine_store::Ledger,
-    ran: &'d mut GuardedVec<(Phase, u32, u32)>,
+    ran: &'d mut Vec<(Phase, u32, u32)>,
     phase_times: &'d mut std::vec::Vec<crate::engine_times::PhaseTime>,
     seed_counts: &'d mut crate::engine_seeds::SeedCounts,
     /// Records put by every phase.
@@ -12035,7 +12035,7 @@ fn eager_rank_mask(
     list: Option<&blaze_world::crate_list::CrateList<'_>>,
     reach: Option<&crate::engine_body_plan::Reach>,
     eager_bodies: Option<&ScopedUnits>,
-) -> Option<GuardedVec<bool>> {
+) -> Option<Vec<bool>> {
     let (Some(list), Some(reach), Some(eager_bodies)) = (list, reach, eager_bodies) else {
         return None;
     };
@@ -12043,7 +12043,7 @@ fn eager_rank_mask(
     if rank_count == 0 {
         return None;
     }
-    let mut eager_rank = GuardedVec::from_elem(false, rank_count);
+    let mut eager_rank = Vec::from_iter(core::iter::repeat_n(false, rank_count));
     let mut any_eager = false;
     for at in 0..list.len() {
         if list.member(at) && eager_bodies.allows(at) {
@@ -12276,7 +12276,7 @@ fn prune_lazy_demand_heads(
     // `Locate::File` child module edges starting from each scoped member crate root.
     let mut owner_crate = vec![None; outlined_count];
     let mut is_crate_root_file = vec![false; outlined_count];
-    let mut bfs_queue: GuardedVec<usize> = GuardedVec::new();
+    let mut bfs_queue: Vec<usize> = Vec::new();
     // The lazy graph gives a file one crate ID. Reuse an identical root and
     // alias set, but keep all heads if a file has two resolution contexts.
     for r in 0..crate_count {
@@ -12332,9 +12332,9 @@ fn prune_lazy_demand_heads(
     }
 
     let entry_file_name = Name::file(entry_root.as_bytes());
-    let mut inputs: GuardedVec<blaze_lazy_demand::OutlinedModuleInput<'_>> =
-        GuardedVec::with_capacity(outlined_count);
-    let mut input_to_outlined: GuardedVec<usize> = GuardedVec::with_capacity(outlined_count);
+    let mut inputs: Vec<blaze_lazy_demand::OutlinedModuleInput<'_>> =
+        Vec::with_capacity(outlined_count);
+    let mut input_to_outlined: Vec<usize> = Vec::with_capacity(outlined_count);
     let children = elsa::FrozenVec::<Vec<Name>>::new();
 
     for (idx, one) in ctx.outlined.iter().enumerate() {
@@ -12421,11 +12421,11 @@ fn entry_tasks(
     outlined: &[Outlined],
     entry_root: &str,
     entry_items: &[&str],
-) -> Option<(GuardedVec<Name>, GuardedVec<Name>)> {
+) -> Option<(Vec<Name>, Vec<Name>)> {
     let texts = elsa::FrozenVec::new();
     let body_parts = elsa::FrozenVec::<Vec<Name>>::new();
-    let mut eager_files = GuardedVec::new();
-    let mut source_files = GuardedVec::new();
+    let mut eager_files = Vec::new();
+    let mut source_files = Vec::new();
     for one in outlined {
         if crate::data_include::is_data(one.edition)
             || eager_by_file.get(&one.name) != Some(&Some(true))
@@ -12460,8 +12460,8 @@ fn entry_tasks(
     }
 
     let plan = compute_reachable_body_names(source_files.as_slice(), entry_root, entry_items)?;
-    let mut roots = GuardedVec::new();
-    let mut cold = GuardedVec::new();
+    let mut roots = Vec::new();
+    let mut cold = Vec::new();
     let mut views = Vec::new();
     for &(one, record) in &eager_files {
         let cuts = match crate::engine_plan_cfg::file_cuts(one) {
@@ -12716,7 +12716,7 @@ impl ScopeIndex {
         })?;
         let count = CrateGraph::len(list);
         let member = |c| list.member(c) && scoped.map_or(true, |s| s.allows(c));
-        let mut roots = GuardedVec::new();
+        let mut roots = Vec::new();
         for c in (0..count).filter(|&c| member(c)) {
             roots.push((
                 crate::engine_body_plan::root_file(list, c),
@@ -12724,7 +12724,7 @@ impl ScopeIndex {
             ));
         }
         roots.sort_unstable();
-        let mut found_by_root = GuardedVec::new();
+        let mut found_by_root = Vec::new();
         for &(file, place) in found {
             if !crate::data_include::is_data(place.edition) {
                 found_by_root.push(crate::engine_body_plan::FoundEdge { unit: place.unit, file });
@@ -12733,7 +12733,7 @@ impl ScopeIndex {
         found_by_root.sort_unstable();
         found_by_root.dedup();
 
-        let mut by_path = GuardedVec::with_capacity(outlined.len());
+        let mut by_path = Vec::with_capacity(outlined.len());
         for one in outlined {
             if !crate::data_include::is_data(one.edition) {
                 by_path.push((one.path.as_slice(), one.name));
@@ -12743,7 +12743,7 @@ impl ScopeIndex {
 
         // One walk per distinct root. A missing outline leaves that walk
         // unproved, so it cannot release work ahead of Names.
-        let mut pairs = GuardedVec::new();
+        let mut pairs = Vec::new();
         let mut complete = true;
         for owners in crate::adjacent_runs(&roots, |a, b| a.0 == b.0) {
             let Some(first) = owners.first() else { continue };
@@ -12836,7 +12836,7 @@ impl ScopeIndex {
         crate_count: usize,
         mut row: impl FnMut(usize, &mut CapVec<u32>) -> Result<ScopeRow, CliError>,
         tasks: impl Iterator<Item = (Name, Name)>,
-        pairs: &mut GuardedVec<(Name, u32)>,
+        pairs: &mut Vec<(Name, u32)>,
     ) -> Result<Self, CliError> {
         {
             let mut scope_names = Vec::with_capacity(crate_count);
@@ -12968,7 +12968,7 @@ impl ScopeIndex {
         let mut blocked = vec![false; self.scope_names.len()];
         let mut roots = std::collections::BTreeSet::new();
         let mut files = std::collections::BTreeSet::new();
-        let mut pending = GuardedVec::new();
+        let mut pending = Vec::new();
         let mut new_outlines = std::collections::BTreeMap::new();
         for &(file, place) in old {
             roots.insert(place.unit);
@@ -12986,7 +12986,7 @@ impl ScopeIndex {
             for outline in one.outlined.iter() {
                 pending.push(outline.name);
                 // Include every claimant's edges until reconciliation checks equality.
-                new_outlines.entry(outline.name).or_insert_with(|| GuardedVec::new()).push(outline);
+                new_outlines.entry(outline.name).or_insert_with(|| Vec::new()).push(outline);
             }
         }
         while let Some(file) = pending.pop() {
@@ -13143,7 +13143,7 @@ impl ScopeIndex {
         // closure or coupled shared active-file component reaches an unsettled crate is blocked.
         let mut blocked = (0..(crate_count)).map(|c| !crate_names_settled[c]).collect::<Vec<_>>();
         let mut file_tainted = vec![false; file_count];
-        let mut worklist = GuardedVec::with_capacity(crate_count);
+        let mut worklist = Vec::with_capacity(crate_count);
         for (c, &is_blocked) in blocked.iter().enumerate() {
             if is_blocked {
                 worklist.push(c);
@@ -13333,7 +13333,7 @@ impl ScopeIndex {
         bodies: &[(Name, Name)],
         file_members: &[(Name, &[u32])],
     ) -> Self {
-        let mut pairs = GuardedVec::new();
+        let mut pairs = Vec::new();
         for &(file, members) in file_members {
             pairs.extend(members.iter().map(|&c| (file, c)));
         }
@@ -13564,7 +13564,7 @@ fn scheduled_consumer(
         // An impl table also needs its signatures to avoid widening a read to the whole file.
         // Probe without entering anything, stopping at one name beyond the available slots.
         let probe_heads = kind == Stage::Heads && remaining != usize::MAX;
-        let mut eligible = GuardedVec::new();
+        let mut eligible = Vec::new();
         let phase = engine.next_phase_in(kind, &mut |name, unsettled| {
             if remaining == 0 || eligible.len() > remaining {
                 return false;
@@ -13606,7 +13606,7 @@ fn scheduled_consumer(
                     let found = if !rq.found_served {
                         index.found_units(rq.handles.found, stage.found(), rq.outlined)
                     } else if let Some(served) = rq.serve.served.get() {
-                        let mut pending = GuardedVec::new();
+                        let mut pending = Vec::new();
                         for &(file, place) in served.places.iter() {
                             if let Some(place) = place {
                                 if file_group(&served.planned, file)
@@ -14105,7 +14105,7 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     let units = crate::engine_body_plan::found_units(list, rq.scoped);
     // Every checkout crate in the list (workspace members and non-member checkout path packages):
     // both read files from tree 0 and may find macro-written modules or computed data includes.
-    let mut checkout_units: GuardedVec<(Name, bool, Name, bool)> = GuardedVec::new();
+    let mut checkout_units: Vec<(Name, bool, Name, bool)> = Vec::new();
     for &(root, test, unit) in units.iter() {
         checkout_units.push((root, test, unit, false));
     }
@@ -14158,8 +14158,7 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     }
     // Each new file's one outline, with its probe, its finder's root and whether its finder is
     // external: two finders' (the non-test and test units of one root) must be equal.
-    let mut fresh: GuardedVec<(&Outlined, &(SVec<u8>, sweep::Probed, bool), Name, bool)> =
-        GuardedVec::new();
+    let mut fresh: Vec<(&Outlined, &(SVec<u8>, sweep::Probed, bool), Name, bool)> = Vec::new();
     for one in by.iter() {
         let Some((root, _, external)) = unit_of(one.unit) else { continue };
         fresh.extend(
@@ -14172,8 +14171,7 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     fresh.sort_unstable_by_key(|(outline, _, root, external)| {
         (outline.name, *root, crate::data_include::is_data(outline.edition), *external)
     });
-    let mut news: GuardedVec<(&Outlined, &(SVec<u8>, sweep::Probed, bool), Name, bool)> =
-        GuardedVec::new();
+    let mut news: Vec<(&Outlined, &(SVec<u8>, sweep::Probed, bool), Name, bool)> = Vec::new();
     for one in fresh.iter().copied() {
         if let Some(last) = news.last().copied() {
             if last.0.name == one.0.name {
@@ -14251,8 +14249,8 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
         }
     }
     let mut upgraded: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
-    let mut wave: GuardedVec<Want<'_>> = GuardedVec::new();
-    let mut pending_data: GuardedVec<Want<'_>> = GuardedVec::new();
+    let mut wave: Vec<Want<'_>> = Vec::new();
+    let mut pending_data: Vec<Want<'_>> = Vec::new();
     for (outline, probe, root, external) in news.iter().copied() {
         let copy = outline_copy(outline)?;
         if let Ok(record) = &copy.made {
@@ -14295,7 +14293,7 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
         }
     }
     while !wave.is_empty() {
-        let mut next: GuardedVec<Want<'_>> = GuardedVec::new();
+        let mut next: Vec<Want<'_>> = Vec::new();
         for want in wave.iter() {
             let (one, probed) =
                 outline_one(rq.root, &rq.handles.stamps, want, None, rq.handles.plants.lints)
@@ -14359,7 +14357,7 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
         new_places.get(&file).map(|&(place, _)| place).or_else(|| prior_places.get(&file).copied())
     };
     // Each found file's place now, sorted: its place but for the flags, which are the names'.
-    let mut found_now: GuardedVec<(Name, FilePlace)> = GuardedVec::new();
+    let mut found_now: Vec<(Name, FilePlace)> = Vec::new();
     for (file, (root, flags)) in masks.iter() {
         let place = place_of(*file).ok_or(EngineCheckError::MissingEntry {
             task: *file,
@@ -14378,7 +14376,7 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     let edges = crate::engine_body_plan::found_edges(&units, &found_now);
     // The affected files: the parts' closure of the found files then and now.
     let mut affected: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
-    let mut stack: GuardedVec<Name> = GuardedVec::new();
+    let mut stack: Vec<Name> = Vec::new();
     stack.extend(old.iter().map(|(file, _)| *file));
     stack.extend(masks.keys().copied());
     stack.extend(new_places.keys().copied());
@@ -14438,8 +14436,8 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     )?;
     // The merged outlines are already in name order. A replacement's owner
     // supersedes the walk's (e.g. an external data read upgraded to member Rust).
-    let mut external_now: GuardedVec<Name> = GuardedVec::new();
-    let mut skipped_now: GuardedVec<Name> = GuardedVec::new();
+    let mut external_now: Vec<Name> = Vec::new();
+    let mut skipped_now: Vec<Name> = Vec::new();
     for one in merged.iter() {
         let file = one.name;
         let external = match new_places.get(&file) {
@@ -14614,8 +14612,8 @@ fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     }
     // 4. Each affected file in name order: dropped, filed, or planned again.
     let tasks = Tasks { outlined: &served.outlined };
-    let mut filed: GuardedVec<Task> = GuardedVec::new();
-    let mut initial = GuardedVec::new();
+    let mut filed: Vec<Task> = Vec::new();
+    let mut initial = Vec::new();
     for &(file, place) in served.places.iter() {
         let before = file_group(rq.planned, file);
         // A replacement owns its entire new membership. Never re-admit an
@@ -14932,7 +14930,7 @@ fn lint_priors(
     if fresh || tasks.is_empty() {
         return Ok(());
     }
-    let mut pairs: GuardedVec<(Name, blaze_drive::Key)> = GuardedVec::with_capacity(tasks.len());
+    let mut pairs: Vec<(Name, blaze_drive::Key)> = Vec::with_capacity(tasks.len());
     for task in tasks.iter() {
         let name = task.planned.name;
         let Some(key) = records.get(name)? else { continue };
@@ -15029,8 +15027,8 @@ impl<'p, 'a: 'p, 's> blaze_ladder::front2::buckets::ShelfSource for StoredShelfO
 fn build_shelf_superseded(
     changes: &SMap<Name, Option<blaze_drive::Key>>,
     entered_impl_bucket: bool,
-) -> GuardedVec<Name> {
-    let mut superseded = GuardedVec::new();
+) -> Vec<Name> {
+    let mut superseded = Vec::new();
     if !entered_impl_bucket {
         return superseded;
     }
@@ -15223,7 +15221,7 @@ fn bodies_phase<'m>(
     // phase path too: every outline entered earlier (plus any found file affected by serve_found)
     // is passed as moved, and `stands()` verifies each member's names input/out and graph_out.
     if !rq.fresh && rq.bodies.has_members_record() {
-        let mut moved = GuardedVec::new();
+        let mut moved = Vec::new();
         moved.extend_from_slice(rq.bodies.outlines_entered());
         if let Some(served) = rq.serve.served.get() {
             moved.extend(served.places.iter().map(|(file, _)| *file));
@@ -16530,7 +16528,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     ready_plant: crate::engine_ready_edit::CommitPlant,
 ) -> Result<(SVec<crate::engine_ready_check::PreHead>, u32), CliError> {
     // Put the edits before Heads snapshots the store.
-    let mut put = GuardedVec::new();
+    let mut put = Vec::new();
     for task in entering_tasks.iter().filter(|task| task.planned.name.kind == Kind::FileItems) {
         if let Some(row) = outline_put(task, outlined, records)? {
             put_resplit_sidecar(store, row.name, row.key, resplit_sidecars, ledger)?;
@@ -16883,7 +16881,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
         if let (Some(stage), Some(graph_in), Some(followed), Some(root_dir)) =
             (names_stage, graph, followed, last_root)
         {
-            let mut moved: GuardedVec<Name> = GuardedVec::new();
+            let mut moved: Vec<Name> = Vec::new();
             moved.extend(woken.iter().copied().filter(|name| name.kind == Kind::FileItems));
             moved.extend(
                 entering_tasks
@@ -17543,7 +17541,7 @@ fn put_phase<'f: 'm, 'm>(
     let wave = matches!(&source, Publication::Wave { .. });
     // Finish growing the facts buffer before lending any slices to Put.
     let mut facts_bytes = Vec::new();
-    let mut facts_at = GuardedVec::new();
+    let mut facts_at = Vec::new();
     if stage == Stage::Bodies {
         let made = phase_facts.ok_or(EngineCheckError::MissingEntry {
             task: entered.first().map_or(Name::units(), |task| task.planned.name),
@@ -17568,8 +17566,8 @@ fn put_phase<'f: 'm, 'm>(
             facts_at.push((row.out, from, facts_bytes.len()));
         }
     }
-    let mut put = GuardedVec::new();
-    let mut marks = GuardedVec::new();
+    let mut put = Vec::new();
+    let mut marks = Vec::new();
     let mut has_children = false;
     let results = &mut *rq.name_results;
     let remaining = match stage {
@@ -18282,7 +18280,7 @@ struct StandingUnitsReadBack<'f> {
     discovered: crate::engine_units::Discovered<'f>,
     rows: Rows,
     lock: crate::fetch::Lockfile<'f>,
-    members: GuardedVec<crate::graph::CheckoutDir>,
+    members: Vec<crate::graph::CheckoutDir>,
 }
 
 /// Longest present manifest directory in `manifest_dirs` (`""` for root `"Cargo.toml"`, or
@@ -18438,7 +18436,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r>(
     // its own stage, matching `units::lay` + `sweep::units_source`). Also collects present
     // manifest directories for reconstructing `PathKind::External` checkout dirs below.
     let mut standing_rows = Rows::new();
-    let mut manifest_dirs: GuardedVec<&'f str> = GuardedVec::new();
+    let mut manifest_dirs: Vec<&'f str> = Vec::new();
     let mut cargo_lock_path: Option<&'f str> = None;
     let mut has_home_listing = false;
     for leaf in followed.now.rows.iter() {
@@ -18652,7 +18650,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r>(
     let Ok(lockfile) = crate::fetch::Lockfile::read(lock_bytes, env.locks) else {
         return Ok(None);
     };
-    let mut member_dirs: GuardedVec<crate::graph::CheckoutDir> = GuardedVec::new();
+    let mut member_dirs: Vec<crate::graph::CheckoutDir> = Vec::new();
     manifest_dirs.sort_unstable();
     let mut member_ids = std::collections::BTreeSet::new();
     let mut path_packages = std::collections::BTreeMap::new();
@@ -18878,10 +18876,10 @@ fn plan<'h, 'm>(
     // shadowed by an earlier `DATA_FILE` wave regardless of walk order.
     let mut seen_rust: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
     let mut seen_data: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
-    let mut wave: GuardedVec<Want<'_>> = GuardedVec::new();
-    let mut pending_external: GuardedVec<Want<'_>> = GuardedVec::new();
-    let mut external_found: GuardedVec<Want<'_>> = GuardedVec::new();
-    let mut pending_data: GuardedVec<Want<'_>> = GuardedVec::new();
+    let mut wave: Vec<Want<'_>> = Vec::new();
+    let mut pending_external: Vec<Want<'_>> = Vec::new();
+    let mut external_found: Vec<Want<'_>> = Vec::new();
+    let mut pending_data: Vec<Want<'_>> = Vec::new();
     let mut selected_roots: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
     let mut skipped_roots: std::collections::BTreeSet<Name> = std::collections::BTreeSet::new();
     let mut allowed_found_units: std::collections::BTreeSet<Name> =
@@ -19247,7 +19245,7 @@ fn plan<'h, 'm>(
                 Err(error) => handles.push(Err(error)),
             }
         }
-        let mut next: GuardedVec<Want<'_>> = GuardedVec::new();
+        let mut next: Vec<Want<'_>> = Vec::new();
         for (result, want) in handles.into_iter().zip(wave.iter()) {
             match result {
                 Ok((one, probed, extra)) => {
@@ -19309,7 +19307,7 @@ fn plan<'h, 'm>(
     // Walk selected roots first. A shared module belongs to the selected set,
     // and each skipped target only counts files it reaches for the first time.
     let mut visited = std::collections::BTreeSet::new();
-    let mut next = GuardedVec::new();
+    let mut next = Vec::new();
     let mut skipped_file_names = SVec::new();
     let mut skipped_targets = SVec::with_capacity(skipped_roots.len());
     let mut walk = |root: Name, skipped: bool| {
@@ -19663,13 +19661,13 @@ fn wants<'w>(
     only_roots: Option<&std::collections::BTreeSet<Name>>,
     seen_rust: &mut std::collections::BTreeSet<Name>,
     seen_data: &mut std::collections::BTreeSet<Name>,
-    rust_into: &mut GuardedVec<Want<'w>>,
-    data_into: &mut GuardedVec<Want<'w>>,
+    rust_into: &mut Vec<Want<'w>>,
+    data_into: &mut Vec<Want<'w>>,
     path_bytes_storage: &'w elsa::FrozenVec<Vec<u8>>,
 ) -> Result<(), CliError> {
     // Record order is not guaranteed. A stable sort preserves the first path
     // for duplicate names while avoiding a fresh scan for each file part.
-    let mut sorted = GuardedVec::new();
+    let mut sorted = Vec::new();
     let paths = if paths.iter().zip(paths.iter().skip(1)).all(|(a, b)| a.0 <= b.0) {
         paths
     } else {
@@ -19728,9 +19726,9 @@ fn found_wants<'w>(
     only_units: Option<&std::collections::BTreeSet<Name>>,
     seen_rust: &mut std::collections::BTreeSet<Name>,
     seen_data: &mut std::collections::BTreeSet<Name>,
-    rust_into: &mut GuardedVec<Want<'w>>,
-    external_into: &mut GuardedVec<Want<'w>>,
-    data_into: &mut GuardedVec<Want<'w>>,
+    rust_into: &mut Vec<Want<'w>>,
+    external_into: &mut Vec<Want<'w>>,
+    data_into: &mut Vec<Want<'w>>,
     path_bytes_storage: &'w elsa::FrozenVec<Vec<u8>>,
 ) -> Result<(), CliError> {
     if found_last.is_empty() {
@@ -19947,7 +19945,7 @@ fn outline_regions(
         return None;
     }
     let mut writes = RegionWrites::new(edition, flags);
-    let mut level = GuardedVec::new();
+    let mut level = Vec::new();
     let mut cursor = 0;
     for group in ranges.chunks(REGION_PARTS) {
         let range = blaze_surface::Range::new(group.first()?.start, group.last()?.end);
@@ -19973,7 +19971,7 @@ fn outline_regions(
     }
     let mut height = 0u8;
     while level.len() > 1 {
-        let mut next = GuardedVec::new();
+        let mut next = Vec::new();
         let mut start = 0usize;
         for group in level.chunks(FANOUT) {
             let mut data = SVec::new();
@@ -20288,7 +20286,7 @@ fn splice_outline<'a>(
     let file_sig = crate::signature::SignatureFile::new(path.as_bytes());
     let file_subject = file_sig.subject();
     let marks = crate::lints::marks_for_file(text);
-    let mut changes = GuardedVec::new();
+    let mut changes = Vec::new();
     let mut delta = 0i64;
     for edit in edits {
         let old_start = edit.start;
@@ -20422,8 +20420,8 @@ fn splice_outline<'a>(
 
     // The public FileItems wire format has absolute offsets and one contiguous
     // attribute table. Materialize it once at the publication boundary.
-    let mut new_items = GuardedVec::with_capacity(prev_view.len());
-    let mut all_attrs = GuardedVec::new();
+    let mut new_items = Vec::with_capacity(prev_view.len());
+    let mut all_attrs = Vec::new();
     let mut changed = 0;
     let mut shift = 0;
     for (index, fi) in prev_view.items().enumerate() {
@@ -20476,8 +20474,8 @@ fn splice_outline<'a>(
     // regenerate only the changed part(s)' `BodyCheck`, `Signature`, and `Lint` unit parts.
     let file_lint_name = crate::lints::file_lints_name(file_subject);
     let unit_0_name = crate::lints::unit_name_of(file_subject, None);
-    let mut kept = GuardedVec::with_capacity(prev_record.parts.len());
-    let mut lint_units = GuardedVec::with_capacity(new_items.len() + 1);
+    let mut kept = Vec::with_capacity(prev_record.parts.len());
+    let mut lint_units = Vec::with_capacity(new_items.len() + 1);
     for &part in prev_record.parts.iter() {
         let mut moved = part;
         if part.name.kind == Kind::Lint && (lints.is_none() || part.name == file_lint_name) {
@@ -20520,7 +20518,7 @@ fn splice_outline<'a>(
 
         // Add fresh `Lint` unit parts from `changed_outline` and rebuild `file_part` in exact unit order.
         if let Some(rules) = lints.as_ref() {
-            let mut fresh_lints = GuardedVec::new();
+            let mut fresh_lints = Vec::new();
             crate::lints::parts_with_bindings::<crate::lints::Keyed>(
                 changed_outline,
                 new_changed_text,
@@ -21651,8 +21649,7 @@ mod r4_tests {
         assert!(!parsed.uncertain);
         assert_eq!(header_types.as_slice(), &["Guard"]);
 
-        let mut captures: blaze_run::guarded::GuardedVec<&str> =
-            blaze_run::guarded::GuardedVec::new();
+        let mut captures: Vec<&str> = Vec::new();
         scan_format_captures("\"{CAFÉ:WIDTH$.PREC$} {{escaped}} {0}\"", &mut |id| {
             captures.push(id)
         });

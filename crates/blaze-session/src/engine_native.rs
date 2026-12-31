@@ -1118,7 +1118,7 @@ fn held<'w>(text: &str, ask: &NativeAsk<'w>) -> &'w str {
 struct PreparedCrates<'r, 's> {
     platform: Platform,
     sdk: Option<blaze_apple_sdk::Sdk<'r>>,
-    crates: blaze_run::guarded::GuardedVec<CrateIn<'s>>,
+    crates: Vec<CrateIn<'s>>,
 }
 
 /// Gathers the program's link-closure crates in link order, runs any deferred C tasks on macOS,
@@ -1336,8 +1336,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     }
     // done was filled in reverse order, skipping crates without scripts.
     let mut scripts = done.iter().rev().copied().peekable();
-    let mut crates: blaze_run::guarded::GuardedVec<CrateIn<'s>> =
-        blaze_run::guarded::GuardedVec::with_capacity(order.len());
+    let mut crates: Vec<CrateIn<'s>> = Vec::with_capacity(order.len());
     for r in order.iter().copied() {
         let (package, key) = (list.name(r), list.key(r));
         let scope = blaze_drive::key::crate_scope_name(&key);
@@ -2835,9 +2834,9 @@ mod tests {
     #[test]
     fn macho_exports_pure_symbol_flags_libc_overrides_and_allows_c_libraries() {
         let build_macho = |exports: &[&[u8]], include_symtab: bool| {
-            let mut strtab = blaze_run::guarded::GuardedVec::new();
+            let mut strtab = Vec::new();
             strtab.push(0u8);
-            let mut nlists = blaze_run::guarded::GuardedVec::new();
+            let mut nlists = Vec::new();
             for name in exports {
                 let strx = u32::try_from(strtab.len()).expect("strx");
                 strtab.extend_from_slice(name);
@@ -2852,7 +2851,7 @@ mod tests {
             let ncmds: u32 = if include_symtab { 1 } else { 0 };
             let symoff: u32 = 32 + if include_symtab { 24 } else { 0 };
             let stroff: u32 = symoff + u32::try_from(nlists.len()).expect("nlists len");
-            let mut file = blaze_run::guarded::GuardedVec::new();
+            let mut file = Vec::new();
             file.extend_from_slice(&0xfeed_facfu32.to_le_bytes());
             file.extend_from_slice(&0x0100_000cu32.to_le_bytes());
             file.extend_from_slice(&0u32.to_le_bytes());

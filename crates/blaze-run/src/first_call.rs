@@ -36,8 +36,8 @@ use hashbrown::HashMap as Map;
 
 use alloc::collections::BTreeSet;
 
-use crate::guarded::GuardedVec;
 use crate::{CodeRef, Nanos, SlotId, ThreadId, Why};
+use alloc::vec::Vec;
 
 /// A function instance as a code record names its target: the item's stable id and its type
 /// arguments by content. Becomes `blaze_code::record::Symbol`.
@@ -187,7 +187,7 @@ struct Row {
 /// Both ends of the first-call protocol coalesce repeated asks and wake one
 /// slot in arrival order, without walking threads parked on other slots.
 pub(crate) struct Waiters {
-    by_slot: Map<SlotId, GuardedVec<ThreadId>, FixedState>,
+    by_slot: Map<SlotId, Vec<ThreadId>, FixedState>,
     waiting: Map<(SlotId, ThreadId), (), FixedState>,
 }
 
@@ -212,7 +212,7 @@ impl Waiters {
         }
         self.waiting.insert((slot, thread), ());
 
-        self.by_slot.entry(slot).or_insert_with(|| GuardedVec::new()).push(thread);
+        self.by_slot.entry(slot).or_insert_with(|| Vec::new()).push(thread);
         true
     }
 
@@ -227,8 +227,8 @@ impl Waiters {
 }
 
 /// Walk only due deadlines. Simultaneous callbacks retain the original slot order.
-pub(crate) fn expired(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos) -> GuardedVec<SlotId> {
-    let mut due = GuardedVec::new();
+pub(crate) fn expired(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos) -> Vec<SlotId> {
+    let mut due = Vec::new();
     for &(deadline, slot) in deadlines.iter() {
         if deadline > now {
             break;
@@ -242,7 +242,7 @@ pub(crate) fn expired(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos) -> Guar
 /// The first calls of one program. See the module's documentation.
 pub struct FirstCall {
     config: Config,
-    rows: GuardedVec<Row>,
+    rows: Vec<Row>,
     by_symbol: Map<Symbol, SlotId, FixedState>,
     /// Threads waiting in a stub, each with its slot; at most `config.most_waiters`.
     waiters: Waiters,
@@ -255,7 +255,7 @@ impl FirstCall {
     pub fn new(config: Config) -> FirstCall {
         FirstCall {
             config,
-            rows: GuardedVec::new(),
+            rows: Vec::new(),
             by_symbol: Map::with_hasher(FixedState::default()),
             waiters: Waiters::new(),
             deadlines: BTreeSet::new(),

@@ -39,7 +39,6 @@ extern crate alloc;
 pub mod child;
 pub mod events;
 pub mod first_call;
-pub mod guarded;
 pub mod head;
 pub mod heat;
 pub mod jit_sched;
@@ -85,7 +84,7 @@ mod test_support {
 
 use core::fmt;
 
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 // Slot IDs and wire counts widen to usize. Slice lengths fit in u64.
 const _: () = assert!(usize::BITS >= 32 && usize::BITS <= 64);
@@ -239,7 +238,7 @@ pub struct RecordKey(pub [u8; 32]);
 /// and enters the task again from the top; no compile waits on another.
 pub enum Made<R> {
     Done(R),
-    Need(GuardedVec<RecordKey>),
+    Need(Vec<RecordKey>),
 }
 
 /// Why a function has no code, as every caller of it is told (rule 20: the callers fail, the

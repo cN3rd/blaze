@@ -382,7 +382,7 @@ impl blaze_cas::plain::Par for CxPar {
             return out;
         }
 
-        let mut slots = blaze_run::guarded::GuardedVec::with_capacity(chunks);
+        let mut slots = Vec::with_capacity(chunks);
         for _ in 0..chunks {
             slots.push(None);
         }

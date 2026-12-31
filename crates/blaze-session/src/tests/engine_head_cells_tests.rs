@@ -20,7 +20,7 @@ use blaze_drive::cells::Cell;
 use blaze_ids::ContentId;
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
-use blaze_run::guarded::GuardedVec;
+
 use blaze_surface::{Edition, Item, ItemIndex, ItemKind};
 use blaze_zir::file_items::Outline;
 
@@ -80,10 +80,10 @@ fn module_of(unit: [u8; 8], mount: u32) -> blaze_ids::id::ItemKey {
 }
 
 /// Every head of `TEXT` under `(unit, mount)`, its task named by `name_of` (the rule or the plant).
-fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf) -> GuardedVec<Modelled> {
+fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf) -> Vec<Modelled> {
     let file = file_subject("m/src/lib.rs");
     let module = module_of(unit, mount);
-    let mut heads = GuardedVec::new();
+    let mut heads = Vec::new();
     for (i, item) in outline.items().iter().enumerate() {
         let at = index(i);
         let name = name_in(outline, at, TEXT);
@@ -153,14 +153,14 @@ fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf) -> Gu
 }
 
 /// Every head of `TEXT` under `unit` (mount 0), its task named by `name_of` (the rule or the plant).
-fn heads(outline: &Outline, unit: [u8; 8], name_of: NameOf) -> GuardedVec<Modelled> {
+fn heads(outline: &Outline, unit: [u8; 8], name_of: NameOf) -> Vec<Modelled> {
     heads_in(outline, unit, 0, name_of)
 }
 
 /// Each pair of heads under one (task, cell) in `heads`, in words: two heads of two entries
 /// under one task name, or of one entry under one cell.
-fn under_one_cell(heads: &[Modelled]) -> GuardedVec<String> {
-    let mut found = GuardedVec::new();
+fn under_one_cell(heads: &[Modelled]) -> Vec<String> {
+    let mut found = Vec::new();
     for (i, one) in heads.iter().enumerate() {
         for other in heads[i + 1..].iter() {
             if one.task == other.task && one.cell == other.cell {
@@ -175,16 +175,16 @@ fn under_one_cell(heads: &[Modelled]) -> GuardedVec<String> {
 }
 
 /// Each pair of distinct entries with a task under one task name, in words.
-fn entries_under_one_name(outline: &Outline, name_of: NameOf) -> GuardedVec<String> {
+fn entries_under_one_name(outline: &Outline, name_of: NameOf) -> Vec<String> {
     let file = file_subject("m/src/lib.rs");
-    let mut named: GuardedVec<(Name, ItemIndex)> = GuardedVec::new();
+    let mut named: Vec<(Name, ItemIndex)> = Vec::new();
     for (i, item) in outline.items().iter().enumerate() {
         if is_signature_entry(outline, item) {
             named.push((name_of(file, outline, item, TEXT), index(i)));
         }
     }
     let shown = |at: ItemIndex| (outline.item(at).kind(), name_in(outline, at, TEXT), at.0);
-    let mut found = GuardedVec::new();
+    let mut found = Vec::new();
     for (i, one) in named.iter().enumerate() {
         for other in named[i + 1..].iter() {
             if one.0 == other.0 {
@@ -251,7 +251,7 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
     // and `#[path = "shared.rs"] mod b;`) share every task name yet get distinct cells per mount.
     let mount_b = heads_in(&outline, UNITS[0], 1, signature_name);
     assert_eq!(lib.len(), mount_b.len(), "both module mounts list every head");
-    let mut combined = GuardedVec::with_capacity(lib.len() + mount_b.len());
+    let mut combined = Vec::with_capacity(lib.len() + mount_b.len());
     for (one, other) in lib.iter().zip(mount_b.iter()) {
         assert_eq!(one.words, other.words, "both mounts list heads in one order");
         assert!(one.task == other.task, "{}: one entry is one task across mounts", one.words);

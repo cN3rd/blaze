@@ -42,7 +42,7 @@
 use core::fmt::{self, Write as _};
 
 use crate::guarded::dedup_sorted;
-use blaze_run::guarded::GuardedVec;
+
 use blaze_run::head::{self, Head, HeadError, HeadRow, ReadDigest};
 use blaze_run::plan::{
     self, Address, Asked, Config, Exit, Failure, Kept, Last, Outcome, Plan, PlanError, Ran,
@@ -203,7 +203,7 @@ pub(crate) enum Effect {
         test: TestId,
         address: Address,
         slot: Slot,
-        bytes: GuardedVec<u8>,
+        bytes: Vec<u8>,
         output: Option<Vec<u8>>,
     },
     /// File this `Flaky` finding (rule 81) on the test's item.
@@ -211,9 +211,9 @@ pub(crate) enum Effect {
     /// Print these bytes on the command's output.
     Print { text: Vec<u8> },
     /// Replace the suite's head record, after every `File` before it.
-    WriteHead { suite: SuiteId, bytes: GuardedVec<u8> },
+    WriteHead { suite: SuiteId, bytes: Vec<u8> },
     /// Replace the suite's postings record, after every `File` before it.
-    WritePostings { suite: SuiteId, bytes: GuardedVec<u8> },
+    WritePostings { suite: SuiteId, bytes: Vec<u8> },
     /// The request is answered.
     Done { status: Status },
 }
@@ -616,7 +616,7 @@ pub(crate) struct TestLoop<'a, 'r> {
     listed: (u32, u32),
     checked: Option<u32>,
     /// The plan's effects of one call, translated at once.
-    scratch: GuardedVec<plan::Effect>,
+    scratch: Vec<plan::Effect>,
     pub(crate) plant: Plant,
 }
 
@@ -641,7 +641,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             fail_fast_skipped: 0,
             listed: (0, 0),
             checked: None,
-            scratch: GuardedVec::new(),
+            scratch: Vec::new(),
             plant: Plant::None,
         })
     }
@@ -998,7 +998,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         // `old_key` to `now_key`; otherwise a later unfiltered run would falsely report
         // `Cached(Unchanged)` (rule 21).
         if !moved.is_empty() {
-            let mut named = GuardedVec::new();
+            let mut named = Vec::new();
             let mut unasked: Vec<TestId> = Vec::new();
             for ask in moved {
                 named.clear();
@@ -1118,7 +1118,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         ended: Option<&TestEnded<'_>>,
         out: &mut Vec<Effect>,
     ) -> Result<(), LoopError> {
-        let mut effects = core::mem::replace(&mut self.scratch, GuardedVec::new());
+        let mut effects = core::mem::replace(&mut self.scratch, Vec::new());
         let mut result = Ok(());
         for effect in effects.iter() {
             result = self.one(*effect, ended, out);

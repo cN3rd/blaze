@@ -67,7 +67,7 @@ use blaze_ladder::run::special::test_roots::test_roots;
 #[cfg(any(not(target_os = "linux"), test))]
 use blaze_launch::wire::run::COMPLETION_FRAME_MAX;
 use blaze_launch::wire::run::{Symbol, TestCompletion};
-use blaze_run::guarded::GuardedVec;
+
 use blaze_run::head::{Head, ReadDigest};
 use blaze_run::plan::{Address, NotKept};
 use blaze_run::postings::Postings;
@@ -3547,7 +3547,7 @@ impl RunOne for Launched<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_> {
         clear_marker().map_err(OneError::Capture)?;
         // The parent owns this file beside the child's writable directory. A child cannot
         // replace the evidence. Quiet tests create no file.
-        let prefix = GuardedVec::new();
+        let prefix = Vec::new();
         let mut stderr = StderrCapture {
             dir: suite_dir,
             path: path.to_path_buf(),
@@ -3588,7 +3588,7 @@ struct StderrCapture<'d> {
     dir: &'d StdPath,
     path: PathBuf,
     file: Option<std::fs::File>,
-    prefix: GuardedVec<u8>,
+    prefix: Vec<u8>,
     spilled: bool,
     bytes: u64,
 }
@@ -3966,7 +3966,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             .then(|| std::fmt::format(core::format_args!("{}/unwound-{row}", self.temp)));
         #[cfg(target_os = "macos")]
         let launch_target = unwound_full.as_ref().map(|path| protocol.launch_target(path.as_str()));
-        let mut vars = GuardedVec::with_capacity(self.env.len() + self.place.vars.len() + 16);
+        let mut vars = Vec::with_capacity(self.env.len() + self.place.vars.len() + 16);
         vars.push(("TMPDIR", temp.as_str()));
         vars.extend_from_slice(self.place.vars);
         vars.extend(bin_env_pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())));
@@ -5749,7 +5749,7 @@ pub(crate) struct SuitePrepStorage<'a> {
     heads: FrozenVec<Vec<Head<'a>>>,
     owners: FrozenVec<Vec<SuiteId>>,
     paths: FrozenVec<String>,
-    postings: FrozenVec<Box<GuardedVec<u8>>>,
+    postings: FrozenVec<Box<Vec<u8>>>,
 }
 
 fn moved_postings<'a>(

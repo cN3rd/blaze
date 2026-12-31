@@ -31,8 +31,8 @@ use indexmap::IndexMap as OrderMap;
 use indexmap::IndexSet as OrderSet;
 
 use crate::first_call::Symbol;
-use crate::guarded::GuardedVec;
 use crate::{Nanos, SlotId, ThreadId};
+use alloc::vec::Vec;
 
 /// Maximum 3-bit V8-style OSR urgency (`0..=7`).
 ///
@@ -367,7 +367,7 @@ struct CompileJobState {
     weight: u64,
     seq: u64,
     affinity: Option<u64>,
-    waiters: GuardedVec<Waiter>,
+    waiters: Vec<Waiter>,
     // One edge per blocked symbol, in first-attachment order even when a shared
     // static has many callers or a symbol reattaches after a timeout.
     dependents: OrderSet<JobKey, FixedState>,
@@ -375,7 +375,7 @@ struct CompileJobState {
 
 struct BlockedDemand {
     waiting_on: Option<JobKey>,
-    waiters: GuardedVec<Waiter>,
+    waiters: Vec<Waiter>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -448,23 +448,23 @@ fn retain_demand(queue: &mut VecDeque<JobKey>, mut keep: impl FnMut(&JobKey) -> 
 pub struct JitScheduler {
     config: JitConfig,
 
-    compile_idle: GuardedVec<JitWorkerId>,
-    compile_busy: GuardedVec<Option<JobKey>>,
+    compile_idle: Vec<JitWorkerId>,
+    compile_busy: Vec<Option<JobKey>>,
     // Tick and shutdown emit effects in dense row order, independent of hash buckets.
     jobs: OrderMap<JobKey, CompileJobState, FixedState>,
     demand_queue: VecDeque<JobKey>,
-    spec_queue: GuardedVec<JobKey>,
+    spec_queue: Vec<JobKey>,
     blocked: OrderMap<JobKey, BlockedDemand, FixedState>,
     busy_demand_count: usize,
     busy_spec_count: usize,
-    tier_up_idle: GuardedVec<TierUpWorkerId>,
-    tier_up_busy: GuardedVec<Option<JobKey>>,
+    tier_up_idle: Vec<TierUpWorkerId>,
+    tier_up_busy: Vec<Option<JobKey>>,
     tier_up_jobs: OrderMap<JobKey, TierUpEntry, FixedState>,
-    tier_up_queue: GuardedVec<JobKey>,
+    tier_up_queue: Vec<JobKey>,
     tier_up_inflight: usize,
     osr_urgency: OrderMap<JobKey, u8, FixedState>,
     osr_jobs: OrderMap<OsrJobKey, OsrJobEntry, FixedState>,
-    osr_deferred: GuardedVec<DeferredOsr>,
+    osr_deferred: Vec<DeferredOsr>,
     osr_inflight: usize,
     next_seq: u64,
     last_now: Nanos,
@@ -514,15 +514,15 @@ impl JitScheduler {
                 count: limit,
             });
         }
-        let mut compile_idle = GuardedVec::with_capacity(cw);
-        let mut compile_busy = GuardedVec::with_capacity(cw);
+        let mut compile_idle = Vec::with_capacity(cw);
+        let mut compile_busy = Vec::with_capacity(cw);
         for w in (0..config.compile_workers).rev() {
             compile_idle.push(JitWorkerId(w));
             compile_busy.push(None);
         }
 
-        let mut tier_up_idle = GuardedVec::with_capacity(tw);
-        let mut tier_up_busy = GuardedVec::with_capacity(tw);
+        let mut tier_up_idle = Vec::with_capacity(tw);
+        let mut tier_up_busy = Vec::with_capacity(tw);
         for w in (0..config.tier_up_workers).rev() {
             tier_up_idle.push(TierUpWorkerId(w));
             tier_up_busy.push(None);
@@ -535,18 +535,18 @@ impl JitScheduler {
             compile_busy,
             jobs: OrderMap::with_hasher(FixedState::default()),
             demand_queue: VecDeque::new(),
-            spec_queue: GuardedVec::new(),
+            spec_queue: Vec::new(),
             blocked: OrderMap::with_hasher(FixedState::default()),
             busy_demand_count: 0,
             busy_spec_count: 0,
             tier_up_idle,
             tier_up_busy,
             tier_up_jobs: OrderMap::with_hasher(FixedState::default()),
-            tier_up_queue: GuardedVec::new(),
+            tier_up_queue: Vec::new(),
             tier_up_inflight: 0,
             osr_urgency: OrderMap::with_hasher(FixedState::default()),
             osr_jobs: OrderMap::with_hasher(FixedState::default()),
-            osr_deferred: GuardedVec::new(),
+            osr_deferred: Vec::new(),
             osr_inflight: 0,
             next_seq: 0,
             last_now: Nanos(0),
@@ -931,7 +931,7 @@ impl JitScheduler {
 
         // 3. Brand-new Demand compile.
         let seq = self.alloc_seq();
-        let mut waiters = GuardedVec::with_capacity(1);
+        let mut waiters = Vec::with_capacity(1);
         waiters.push(waiter);
         self.jobs.insert(
             key,
@@ -1001,7 +1001,7 @@ impl JitScheduler {
                 }
             }
         } else {
-            let mut waiters = GuardedVec::with_capacity(usize::from(waiter.is_some()));
+            let mut waiters = Vec::with_capacity(usize::from(waiter.is_some()));
             if let Some(w) = waiter {
                 waiters.push(w);
             }
@@ -1042,7 +1042,7 @@ impl JitScheduler {
                     weight: u64::MAX,
                     seq,
                     affinity: dep_affinity,
-                    waiters: GuardedVec::new(),
+                    waiters: Vec::new(),
                     dependents,
                 },
             );
@@ -1094,7 +1094,7 @@ impl JitScheduler {
             }
             let evicted = worst_idx
                 .filter(|_| weight > worst_score.0)
-                .and_then(|idx| self.spec_queue.remove_swap(idx));
+                .map(|idx| self.spec_queue.swap_remove(idx));
             if let Some(evicted) = evicted {
                 self.jobs.swap_remove(&evicted);
                 out.extend([JitEffect::EvictSpeculative {
@@ -1116,7 +1116,7 @@ impl JitScheduler {
                 weight,
                 seq,
                 affinity,
-                waiters: GuardedVec::new(),
+                waiters: Vec::new(),
                 dependents: OrderSet::with_hasher(FixedState::default()),
             },
         );
@@ -1149,7 +1149,7 @@ impl JitScheduler {
                 }
             }
         }
-        self.compile_idle.remove_shift(best_pos)
+        Some(self.compile_idle.remove(best_pos))
     }
 
     fn dispatch_compile(&mut self, out: &mut impl Extend<JitEffect>) {
@@ -1225,7 +1225,7 @@ impl JitScheduler {
                 self.spec_queue.clear();
                 break;
             };
-            let Some(key) = self.spec_queue.remove_swap(idx) else { break };
+            let key = self.spec_queue.swap_remove(idx);
             let affinity = self.jobs.get(&key).and_then(|job| job.affinity);
             let Some(worker) = self.take_idle_compile_worker(affinity) else {
                 self.spec_queue.push(key);
@@ -1462,7 +1462,7 @@ impl JitScheduler {
                 self.tier_up_queue.clear();
                 break;
             };
-            let Some(key) = self.tier_up_queue.remove_swap(idx) else { break };
+            let key = self.tier_up_queue.swap_remove(idx);
             let Some(worker) = self.tier_up_idle.pop() else {
                 self.tier_up_queue.push(key);
                 break;
@@ -1639,7 +1639,7 @@ impl JitScheduler {
             let Some(idx) = best_idx else {
                 break;
             };
-            let Some(chosen) = self.osr_deferred.remove_swap(idx) else { break };
+            let chosen = self.osr_deferred.swap_remove(idx);
             self.dispatch_osr_job(chosen.key, chosen.slot, out);
         }
     }
@@ -1891,9 +1891,9 @@ impl JitScheduler {
     }
 }
 
-fn remove_from_vec<T: PartialEq>(vec: &mut GuardedVec<T>, target: T) {
+fn remove_from_vec<T: PartialEq>(vec: &mut Vec<T>, target: T) {
     if let Some(pos) = vec.iter().position(|item| *item == target) {
-        let _removed = vec.remove_swap(pos);
+        let _removed = vec.swap_remove(pos);
     }
 }
 
@@ -1911,9 +1911,9 @@ mod tests {
     };
 
     use crate::first_call::Symbol;
-    use crate::guarded::GuardedVec;
     use crate::test_support::{must_ok, must_some};
     use crate::{Nanos, SlotId, ThreadId};
+    use alloc::vec::Vec;
 
     #[derive(Debug)]
     enum JitBroken {
@@ -2005,12 +2005,12 @@ mod tests {
         };
 
         let mut sched = JitScheduler::new_planted(cfg, plant).map_err(harness)?;
-        let mut effects: GuardedVec<JitEffect> = GuardedVec::new();
+        let mut effects: Vec<JitEffect> = Vec::new();
 
-        let mut compile_busy: GuardedVec<Option<(RunId, Symbol)>> =
-            { GuardedVec::from_elem(None, compile_workers as usize) };
-        let mut tier_up_busy: GuardedVec<Option<(RunId, Symbol)>> =
-            { GuardedVec::from_elem(None, tier_up_workers as usize) };
+        let mut compile_busy: Vec<Option<(RunId, Symbol)>> =
+            { Vec::from_iter(core::iter::repeat_n(None, compile_workers as usize)) };
+        let mut tier_up_busy: Vec<Option<(RunId, Symbol)>> =
+            { Vec::from_iter(core::iter::repeat_n(None, tier_up_workers as usize)) };
         // Active in-flight compiles per (run, sym) to catch DuplicateCompile.
         let mut active_compiles: BTreeMap<(u32, u8), usize> = BTreeMap::new();
         // Settled symbols (compiled OK once) per (run, sym).
@@ -2106,7 +2106,7 @@ mod tests {
                 }
                 // Complete one busy Tier-0 compile worker.
                 4 => {
-                    let busy_workers: GuardedVec<usize> = compile_busy
+                    let busy_workers: Vec<usize> = compile_busy
                         .iter()
                         .enumerate()
                         .filter_map(|(i, slot)| slot.map(|_| i))
@@ -2168,7 +2168,7 @@ mod tests {
                 }
                 // Complete a Tier-1 worker or advance Tick.
                 _ => {
-                    let busy_tu: GuardedVec<usize> = tier_up_busy
+                    let busy_tu: Vec<usize> = tier_up_busy
                         .iter()
                         .enumerate()
                         .filter_map(|(i, slot)| slot.map(|_| i))
@@ -2319,7 +2319,7 @@ mod tests {
     #[expect(clippy::too_many_arguments, reason = "DST effect verifier helper")]
     fn apply_effects(
         sched: &mut JitScheduler,
-        effects: &mut GuardedVec<JitEffect>,
+        effects: &mut Vec<JitEffect>,
         compile_busy: &mut [Option<(RunId, Symbol)>],
         tier_up_busy: &mut [Option<(RunId, Symbol)>],
         active_compiles: &mut BTreeMap<(u32, u8), usize>,
@@ -2439,7 +2439,7 @@ mod tests {
             demand_bound: Nanos(100),
         };
         let mut sched = must_ok(JitScheduler::new(cfg), "scheduler");
-        let mut out: GuardedVec<JitEffect> = GuardedVec::new();
+        let mut out: Vec<JitEffect> = Vec::new();
         let run = RunId(0);
 
         // With 2 compile workers and 1 reserved for Demand, 1st speculative dispatches immediately
@@ -2563,7 +2563,7 @@ mod tests {
         for promote in [false, true] {
             let mut sched =
                 must_ok(JitScheduler::new(JitConfig::new(1, 0, Nanos(100))), "scheduler");
-            let mut out = GuardedVec::new();
+            let mut out = Vec::new();
             for (symbol, weight) in [(sym(1), 1), (sym(2), u64::MAX), (sym(3), 0)] {
                 if !promote && symbol == sym(3) {
                     continue;
@@ -2630,7 +2630,7 @@ mod tests {
             demand_bound: Nanos(100),
         };
         let mut sched = must_ok(JitScheduler::new(cfg), "scheduler");
-        let mut out: GuardedVec<JitEffect> = GuardedVec::new();
+        let mut out: Vec<JitEffect> = Vec::new();
         let run = RunId(0);
 
         // 1. Burst at t=0 on 1 worker: sym(1) starts immediately (started_at=0),
@@ -2845,11 +2845,11 @@ mod tests {
         let max_spec_workers = cw - cfg.effective_reserve();
 
         let mut sched = JitScheduler::new_planted(cfg, plant).map_err(harness)?;
-        let mut effects: GuardedVec<JitEffect> = GuardedVec::new();
+        let mut effects: Vec<JitEffect> = Vec::new();
 
         let run = RunId(0);
-        let mut compile_busy: GuardedVec<Option<(Symbol, JobClass)>> =
-            { GuardedVec::from_elem(None, cw) };
+        let mut compile_busy: Vec<Option<(Symbol, JobClass)>> =
+            { Vec::from_iter(core::iter::repeat_n(None, cw)) };
         let mut pending_waiters: BTreeMap<(u64, [u8; 32]), u64> = BTreeMap::new();
         let mut answered_waiters: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         let mut spec_finished = 0usize;
@@ -2952,7 +2952,7 @@ mod tests {
                     }));
                 }
             } else {
-                let busy_workers: GuardedVec<usize> = compile_busy
+                let busy_workers: Vec<usize> = compile_busy
                     .iter()
                     .enumerate()
                     .filter_map(|(i, slot)| slot.map(|_| i))
@@ -3131,7 +3131,7 @@ mod tests {
             demand_bound: Nanos(1000),
         };
         let mut sched = must_ok(JitScheduler::new(cfg), "scheduler");
-        let mut out: GuardedVec<JitEffect> = GuardedVec::new();
+        let mut out: Vec<JitEffect> = Vec::new();
         let run = RunId(0);
 
         assert_eq!(sched.home_worker(6), JitWorkerId(2));
@@ -3253,8 +3253,9 @@ mod tests {
             };
 
             let mut sched = JitScheduler::new(cfg).map_err(harness)?;
-            let mut effects: GuardedVec<JitEffect> = GuardedVec::new();
-            let mut busy: GuardedVec<Option<Symbol>> = { GuardedVec::from_elem(None, cw as usize) };
+            let mut effects: Vec<JitEffect> = Vec::new();
+            let mut busy: Vec<Option<Symbol>> =
+                { Vec::from_iter(core::iter::repeat_n(None, cw as usize)) };
             let mut pending_waiters: BTreeMap<(u64, [u8; 32]), ()> = BTreeMap::new();
             let run = RunId(0);
             let mut now = 0u64;
@@ -3359,7 +3360,7 @@ mod tests {
                         }
                     }
                     _ => {
-                        let busy_workers: GuardedVec<usize> =
+                        let busy_workers: Vec<usize> =
                             busy.iter().enumerate().filter_map(|(i, s)| s.map(|_| i)).collect();
                         if let Some(&w) = tape.pick(&busy_workers, "finish_w") {
                             let s = must_some(busy[w].take(), "busy");
@@ -3471,7 +3472,7 @@ mod tests {
     #[test]
     fn shared_static_resumes_each_symbol_once_in_attachment_order() {
         let mut sched = must_ok(JitScheduler::new(JitConfig::new(1, 0, Nanos(10))), "scheduler");
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         let run = RunId(1);
         let dep = sym(255);
         for i in (0..256u16).rev() {
@@ -3520,7 +3521,7 @@ mod tests {
     #[test]
     fn queued_static_is_abandoned_only_after_its_last_dependent_expires() {
         let mut sched = must_ok(JitScheduler::new(JitConfig::new(1, 0, Nanos(10))), "scheduler");
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         let run = RunId(1);
         let dep = sym(3);
         must_ok(
@@ -3587,7 +3588,7 @@ mod tests {
     #[test]
     fn stale_dependency_failure_preserves_reblocked_demand() {
         let mut sched = must_ok(JitScheduler::new(JitConfig::new(1, 0, Nanos(10))), "scheduler");
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         let run = RunId(1);
         let symbol = sym(1);
         let old = Waiter { run, thread: ThreadId(1), slot: Some(SlotId(1)), asked_at: Nanos(1) };
@@ -3631,7 +3632,7 @@ mod tests {
     #[test]
     fn run_ended_retires_all_tier_up_states_before_late_completion() {
         let mut sched = must_ok(JitScheduler::new(JitConfig::new(1, 1, Nanos(100))), "scheduler");
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         let run = RunId(1);
         let other = RunId(2);
         let worker = TierUpWorkerId(0);
@@ -3700,7 +3701,7 @@ mod tests {
         let cfg = JitConfig::new(14, 3, Nanos(180_000_000_000));
         let mut sched = must_ok(JitScheduler::new(cfg), "scheduler");
         // Exercise the driver's public effect-buffer boundary, including both error paths.
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         let run = RunId(0);
         let w = Waiter { run, thread: ThreadId(1), slot: Some(SlotId(7)), asked_at: Nanos(1) };
 
@@ -3855,7 +3856,7 @@ mod tests {
     fn osr_urgency_prefers_outermost_loop_and_escalates_inner_on_tick() {
         let cfg = JitConfig::new(2, 1, Nanos(10_000));
         let mut sched = must_ok(JitScheduler::new(cfg), "scheduler");
-        let mut out: GuardedVec<JitEffect> = GuardedVec::new();
+        let mut out: Vec<JitEffect> = Vec::new();
         let run = RunId(1);
         let s = sym(42);
         let slot = SlotId(9);
@@ -4013,7 +4014,7 @@ mod tests {
         for last in [JitEvent::Tick { now: Nanos(7) }, request(1, 200, Nanos(7))] {
             let mut sched =
                 must_ok(JitScheduler::new(JitConfig::new(2, 1, Nanos(10_000))), "scheduler");
-            let mut out: GuardedVec<JitEffect> = GuardedVec::new();
+            let mut out: Vec<JitEffect> = Vec::new();
             must_ok(sched.feed(None, request(1, 200, Nanos(0)), &mut out), "deep loop");
             must_ok(
                 sched.feed(None, request(2, OSR_URGENCY_MAX, Nanos(1)), &mut out),

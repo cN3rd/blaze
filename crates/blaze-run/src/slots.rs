@@ -49,8 +49,6 @@ use hashbrown::HashSet as Set;
 
 use alloc::vec::Vec;
 
-use crate::guarded::GuardedVec;
-
 #[cfg(test)]
 use crate::Plant;
 use crate::{CodeRef, SlotId, ThreadId, Tier, Watch};
@@ -296,10 +294,7 @@ impl Slots {
         }
         let count = slots as usize;
         let mut table = Vec::new();
-        table.try_reserve(count).map_err(|_| Error::Config {
-            what: "cannot reserve slot table",
-            value: u64::from(slots),
-        })?;
+        table.reserve(count);
         table.resize(
             count,
             Row { slot_word: Word::NEED, body_word: Word::NEED, watch: Watch::NONE },
@@ -362,7 +357,7 @@ impl Slots {
         tier: Tier,
         code: CodeRef,
 
-        out: &mut GuardedVec<Write>,
+        out: &mut Vec<Write>,
     ) -> Result<Body, Error> {
         let at = slot.index();
         let missing = Error::NoSlot { slot, slots: self.slots() };
@@ -443,19 +438,14 @@ impl Slots {
         &mut self,
         slot: SlotId,
         watch: Watch,
-        out: &mut GuardedVec<Write>,
+        out: &mut Vec<Write>,
     ) -> Result<(), Error> {
         self.watch(slot, watch, true, out)
     }
 
     /// Turns `watch` off for `slot`: its slot word becomes the stub for what is still watched,
     /// or, with nothing left, the body word as it is now (never one remembered from before).
-    pub fn plain(
-        &mut self,
-        slot: SlotId,
-        watch: Watch,
-        out: &mut GuardedVec<Write>,
-    ) -> Result<(), Error> {
+    pub fn plain(&mut self, slot: SlotId, watch: Watch, out: &mut Vec<Write>) -> Result<(), Error> {
         self.watch(slot, watch, false, out)
     }
 
@@ -464,7 +454,7 @@ impl Slots {
         slot: SlotId,
         watch: Watch,
         on: bool,
-        out: &mut GuardedVec<Write>,
+        out: &mut Vec<Write>,
     ) -> Result<(), Error> {
         let at = slot.index();
         let missing = Error::NoSlot { slot, slots: self.slots() };
@@ -568,7 +558,7 @@ impl Slots {
     }
 
     /// Frees every retired body every thread cleared, the oldest first: how many.
-    pub fn collect(&mut self, out: &mut GuardedVec<Write>) -> usize {
+    pub fn collect(&mut self, out: &mut Vec<Write>) -> usize {
         let mut kept = 0;
         #[cfg(test)]
         let free_early = self.plant == Plant::FreeEarly;

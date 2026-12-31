@@ -33,13 +33,13 @@
 
 use core::fmt;
 
-use crate::guarded::GuardedVec;
 use crate::head::{le32, word};
 use crate::plan::NotKept;
 use crate::postings::{FnName, ReadName};
 use crate::result::{
     Place, Refusal, TEXT_CAP, not_kept_number, not_kept_of, refusal_number, refusal_of,
 };
+use alloc::vec::Vec;
 
 pub const MAGIC: [u8; 4] = *b"BZTE";
 pub const VERSION: u32 = 1;
@@ -269,7 +269,7 @@ fn sorted<T: Ord>(items: &[T], what: &'static str) -> Result<(), WireError> {
 
 /// The report's bytes. Refuses a list or a text over its cap and a list not sorted
 /// or with a name twice (the child sorts them first: `child::Asks`).
-pub fn encode(report: &Report<'_>) -> Result<GuardedVec<u8>, WireError> {
+pub fn encode(report: &Report<'_>) -> Result<Vec<u8>, WireError> {
     let (outcome, place, refusal, text) = match report.outcome {
         Outcome::Returned => (RETURNED, None, 0, ""),
         Outcome::Panicked { message, at } => (PANICKED, at, 0, message),
@@ -282,9 +282,8 @@ pub fn encode(report: &Report<'_>) -> Result<GuardedVec<u8>, WireError> {
     sorted(report.reads, "outside read")?;
     let body_len = ENDED_FIXED + NAME * (report.entered.len() + report.reads.len()) + text.len();
     let first = head(KIND_ENDED, report.row, wire_len("body", body_len, ENDED_BODY_CAP)?);
-    let mut body = GuardedVec::new();
-    body.try_reserve(HEADER + body_len)
-        .map_err(|_| WireError::Buffer { len: 0, least: HEADER + body_len })?;
+    let mut body = Vec::new();
+    body.reserve(HEADER + body_len);
     // The header first, its digest filled in once the body is written.
     body.extend_from_slice(&first);
     body.extend_from_slice(&[0; 32]);

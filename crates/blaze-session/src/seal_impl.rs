@@ -19,7 +19,6 @@
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_run::guarded::GuardedVec;
 
 /// Size limits encountered when encoding the last-answer record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,7 +91,7 @@ fn check(len: u32, body: &[u8]) -> [u8; 16] {
 }
 
 /// The sealed bytes of `last` and `leaves`.
-pub(crate) fn seal(last: &[u8], leaves: &[u8]) -> Result<GuardedVec<u8>, SealError> {
+pub(crate) fn seal(last: &[u8], leaves: &[u8]) -> Result<Vec<u8>, SealError> {
     let too_big = |_| SealError::BodyTooLarge;
     let last_len = u32::try_from(last.len()).map_err(too_big)?;
     let body_len = last
@@ -102,7 +101,7 @@ pub(crate) fn seal(last: &[u8], leaves: &[u8]) -> Result<GuardedVec<u8>, SealErr
         .ok_or(SealError::BodyTooLarge)?;
     let len = u32::try_from(body_len).map_err(too_big)?;
     let size = HEADER.checked_add(body_len).ok_or(SealError::SizeOverflow)?;
-    let mut bytes = GuardedVec::with_capacity(size);
+    let mut bytes = Vec::with_capacity(size);
     bytes.extend_from_slice(SEAL_MAGIC);
     bytes.extend_from_slice(&len.to_le_bytes());
     bytes.extend_from_slice(&[0; 16]);

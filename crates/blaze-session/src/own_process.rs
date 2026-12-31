@@ -128,7 +128,6 @@ use crate::run_parent::{
 use crate::start_list;
 use crate::store::plain_place::StoreAlloc;
 use blaze_cli_store_ops::code_store::HomeCodeStore;
-use blaze_run::guarded::GuardedVec;
 
 /// Keeps the first failed stderr line in `unsaid`.
 fn keep_unsaid(unsaid: &mut Option<std::io::Error>, told: Result<(), std::io::Error>) {
@@ -891,7 +890,6 @@ fn plan_opt_probes(
 ) -> Result<bool, OwnError> {
     let plan = plan_warm_launch(previous, cert, probes.as_slice(), identity).map_err(|why| {
         OwnError::WarmPlan(match why {
-            WarmReuseError::AllocFailure => "allocation refused",
             WarmReuseError::DuplicatePrevSymbol { .. } => "duplicate previous symbol",
             WarmReuseError::DuplicateCurrentSymbol { .. } => "duplicate current symbol",
         })
@@ -1023,7 +1021,7 @@ fn retain_warm_delta(
         }
         let added = [lent.index(&pins[..remaining]).map_err(OwnError::OptStore)?];
         let _unused = *lent.alloc();
-        let mut indexes = GuardedVec::with_capacity(raw.len() + 1);
+        let mut indexes = Vec::with_capacity(raw.len() + 1);
         for &id in raw {
             indexes.push(CasKey(ContentId(id)));
         }
@@ -1275,7 +1273,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let mut boot_build = BootImageBuild::default();
     let mut boot_publish = BootImagePublishOutcome::Skipped;
     let mut refreshed_meta = false;
-    let mut boot_image_keys = GuardedVec::new();
+    let mut boot_image_keys = Vec::new();
     let save_image =
         |key,
          bytes: &[u8]|
@@ -1366,7 +1364,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 };
                 boot_build.first_omission = checkpoint.and_then(|meta| meta.first_omission);
                 let mut probes = CapVec::new();
-                let mut previous = GuardedVec::new();
+                let mut previous = Vec::new();
                 let mut base_keys = ByHash::with_hasher(foldhash::fast::FixedState::default());
                 let direct = checkpoint.filter(|meta| {
                     existing.as_ref().map_or(false, |(keys, _)| {
@@ -1631,8 +1629,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         let index =
                             slot_index(lent, previous.map_or(today.name, |hint| hint.name))?;
                         let frontier = [WireSymbol(fresh_head.line.symbol.0)];
-                        let mut closed_placed = GuardedVec::with_capacity(closed_groups.len());
-                        let mut closed_statics = GuardedVec::new();
+                        let mut closed_placed = Vec::with_capacity(closed_groups.len());
+                        let mut closed_statics = Vec::new();
                         for g in closed_groups.iter() {
                             closed_placed.push((
                                 g.code().symbol.0,
@@ -1658,7 +1656,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             // Build a combined opt-first `BZEX01` slab containing closed groups +
                             // unchanged workspace overlay groups; edited functions stay stubbed.
                             let mut combined_owned =
-                                GuardedVec::with_capacity(closed_groups.len() + unchanged_ws.len());
+                                Vec::with_capacity(closed_groups.len() + unchanged_ws.len());
                             let mut overlay_hash = Hasher::new("blaze-cli warm boot overlay key 2");
                             for g in closed_groups.iter() {
                                 let v = g.view();
@@ -1735,7 +1733,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             // onto that frontier to schedule changed overrides.
                             let identity = warm_identity(geom);
                             let mut probes = CapVec::new();
-                            let mut previous = GuardedVec::new();
+                            let mut previous = Vec::new();
                             for symbol in frontier.iter() {
                                 let Some(row) = base_keys.get(&symbol.0) else { continue };
                                 let code_key = row.key.0.0;
@@ -1779,9 +1777,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             let opt_arg = (!pre_opt.is_empty()).then_some(&pre_opt);
                             let (img_front, img_store) = lazy.image_sources();
                             let mut img_buf = Vec::new();
-                            let mut combined_groups = GuardedVec::with_capacity(
-                                combined_owned.len() + unchanged_ws.len(),
-                            );
+                            let mut combined_groups =
+                                Vec::with_capacity(combined_owned.len() + unchanged_ws.len());
                             for og in combined_owned.iter() {
                                 combined_groups.push(og.as_group());
                             }
@@ -1946,7 +1943,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let boot_image_path;
     let boot_image_digest;
     let telem_path;
-    let mut vars = GuardedVec::new();
+    let mut vars = Vec::new();
     let parent_env: std::vec::Vec<_> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .collect();
@@ -2065,8 +2062,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     // any `Down::Native`, `Down::Personality`, and start-list pre-placements).
     let mut opt_cas_keys = CapVec::new();
     let mut blzlir_cas_keys = CapVec::new();
-    let mut pending_typed_batches: GuardedVec<WorkerTypedBatch> = GuardedVec::new();
-    let mut pending_dep_air: GuardedVec<DepBodyIrRecord> = GuardedVec::new();
+    let mut pending_typed_batches: Vec<WorkerTypedBatch> = Vec::new();
+    let mut pending_dep_air: Vec<DepBodyIrRecord> = Vec::new();
     let mut hit_program_air = Vec::new();
     let jit_loop_t0 = clock.now();
     let pre_front_ms =
@@ -2826,7 +2823,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         .save(lent, ptr)
                         .map_err(|why| OwnError::StartList(start_list::ListError::Store(why)))?;
                 }
-                let mut rows = GuardedVec::new();
+                let mut rows = Vec::new();
                 for group in needs.first().groups() {
                     let code = group.code;
                     if let Some((slot, key)) = needs.symbol_slot_key(&code.symbol.0) {
@@ -2856,7 +2853,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         use crate::store::roots::RootName;
         if let Some((key, record)) = today_warm_key.zip(boot_image_record) {
             let id = key.root_id();
-            let mut image_keys = GuardedVec::with_capacity(boot_image_keys.len());
+            let mut image_keys = Vec::with_capacity(boot_image_keys.len());
             for &(_, pin) in boot_image_keys.iter() {
                 image_keys.push(pin);
             }
@@ -2978,7 +2975,7 @@ enum Telemetry<'a> {
 fn explore_env<'e>(
     open: blaze_run::viewer::OpenExplore,
     telemetry: Telemetry<'e>,
-    vars: &mut GuardedVec<(&'e str, &'e str)>,
+    vars: &mut Vec<(&'e str, &'e str)>,
 ) -> Result<(), OwnError> {
     match (open, telemetry) {
         (_, Telemetry::On(path)) => {
@@ -3007,12 +3004,12 @@ fn start_env<'e>(
     env: impl Iterator<Item = (&'e str, &'e str)>,
     store: &'e str,
     entry: &'e str,
-    out: &mut GuardedVec<(&'e str, &'e str)>,
+    out: &mut Vec<(&'e str, &'e str)>,
 ) {
     run_parent::launch_env(env, store, entry, out);
 }
 
-fn apply_blaze_grants<'e>(vars: &mut GuardedVec<(&'e str, &'e str)>, wire: Option<&'e str>) {
+fn apply_blaze_grants<'e>(vars: &mut Vec<(&'e str, &'e str)>, wire: Option<&'e str>) {
     if let Some(wire) = wire {
         vars.push((crate::grant_spec::VAR, wire));
     }
@@ -3865,7 +3862,7 @@ fn image_matches_opt(
 ) -> Result<bool, OwnError> {
     // The image seal authenticates the header and slots, but does not prove
     // that the sorted opt digest describes the admitted slot records.
-    let mut signature = GuardedVec::with_capacity(overrides.len());
+    let mut signature = Vec::with_capacity(overrides.len());
     let mut slots_match = true;
     if !overrides.is_empty() {
         // Re-evaluate cold edges against the same baseline as the builder.
@@ -4199,8 +4196,8 @@ struct LiveTieredPool<'l, 's, 'p, 'n, 'h, 'b, 't> {
     wake: Option<std::sync::Arc<WakePipe>>,
     pool: Option<TieredJitPool<'s, 'n, 't, crate::run_ids::Runnable, WorkerTypedBatch>>,
     cached_lir_pool: Option<CachedLirTierPool<'s, 't>>,
-    pending_typed: &'l mut GuardedVec<WorkerTypedBatch>,
-    pending_dep_air: &'l mut GuardedVec<DepBodyIrRecord>,
+    pending_typed: &'l mut Vec<WorkerTypedBatch>,
+    pending_dep_air: &'l mut Vec<DepBodyIrRecord>,
     next_row: usize,
 }
 
@@ -4777,8 +4774,8 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, F: Front> {
     tier_table: &'s mut SymbolTierTable<'t>,
     opt_cas_keys: &'s mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &'s mut CapVec<CasKey>,
-    pending_typed_batches: &'s mut GuardedVec<WorkerTypedBatch>,
-    pending_dep_air: &'s mut GuardedVec<DepBodyIrRecord>,
+    pending_typed_batches: &'s mut Vec<WorkerTypedBatch>,
+    pending_dep_air: &'s mut Vec<DepBodyIrRecord>,
     hit_program_air: &'s mut Vec<CasKey>,
     live_reload: Option<LiveDriver<'s>>,
 }
@@ -5209,7 +5206,7 @@ fn request_tier_up<'r, 'a, 'm, 't, F: Front>(
     out_flush: &mut OutFlush,
     out: &mut WireOut,
     tier_up_seq: &mut u64,
-    out_effects: &mut GuardedVec<JitEffect>,
+    out_effects: &mut Vec<JitEffect>,
 ) -> Result<(), LoopError>
 where
     'm: 't,
@@ -5374,7 +5371,7 @@ fn enqueue_speculative(
     pending: &mut PendingCompiles,
     sched: &mut JitScheduler,
     now: Nanos,
-    effects: &mut GuardedVec<JitEffect>,
+    effects: &mut Vec<JitEffect>,
 ) -> Result<(), LoopError> {
     let run = TIERED_RUN_ID;
     // Pop in dispatch order while retaining the buffer for the next batch.
@@ -5439,7 +5436,7 @@ impl DemandTarget {
         symbol: RunSymbol,
         waiter: Option<Waiter>,
         now: Nanos,
-        effects: &mut GuardedVec<JitEffect>,
+        effects: &mut Vec<JitEffect>,
     ) -> Result<(), LoopError> {
         let run = TIERED_RUN_ID;
         let event = if self.dep != symbol.0 {
@@ -5489,8 +5486,8 @@ struct TieredState<'t> {
     pending_tier_up_jobs: ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState>,
     pending_osr_ready: ByHash<([u8; 32], u32), PendingOsrReady, foldhash::fast::FixedState>,
     settle_blocked: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState>,
-    effects: GuardedVec<JitEffect>,
-    follow_effects: GuardedVec<JitEffect>,
+    effects: Vec<JitEffect>,
+    follow_effects: Vec<JitEffect>,
     new_spec_jobs: CapVec<(run_parent::PooledJob, u64)>,
     new_cached_ready: CapVec<[u8; 32]>,
 }
@@ -6110,8 +6107,8 @@ where
         pending_tier_up_jobs: ByHash::with_hasher(foldhash::fast::FixedState::default()),
         pending_osr_ready: ByHash::with_hasher(foldhash::fast::FixedState::default()),
         settle_blocked: ByHash::with_hasher(foldhash::fast::FixedState::default()),
-        effects: GuardedVec::new(),
-        follow_effects: GuardedVec::new(),
+        effects: Vec::new(),
+        follow_effects: Vec::new(),
         new_spec_jobs: CapVec::new(),
         new_cached_ready: CapVec::new(),
     };
@@ -7082,19 +7079,18 @@ mod tests {
         CapVec, CasKey, CertMatch, CheckpointDelta, Chosen, CodeKey, CodePool, CodeStore,
         CodeSymbol, CompileDone, CompileMade, CompileResult, ContentId, DEMAND_BOUND, Delivery,
         DemandHint, DemandTarget, Duration, EntryError, EntryForm, ExportLtoMachine, Form, Front,
-        GuardedVec, Isa, ItemKey, JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER,
-        LaunchHint, Lazy, Lent, LentError, Locality, LoopError, LtHashMap, LtoProducerId,
-        Namespace, Nanos, Needed, Needs, OptLookup, OptOverride, Os, OwnError, ParentError,
-        PoolClock, PrevWarmImage, PromotedOpt, Ran, ReachableRoots, ReachableWave, RecordId,
-        RecordsDir, ReservedTag, RunSymbol, SLOT_FLAG_OPT, SLOT_INDEX_RECORD_DOMAIN,
-        SOTA_EPOCH_REC_DOMAIN, Slot, SotaScanEpoch, StoreAlloc, SymbolTierTable, TIERED_RUN_ID,
-        Telemetry, TestValue, ThreadId, TierName, TierStorage, TierUpDispatch, TierUpFront,
-        TierUpOutcome, TierUpUp, TierUpWork, TierUpWorkerId, TieredPool, Up, Vec,
-        VerifiedPromotion, WALK_END_WAIT, WARM_META_LEN, Waiter, WakePipe, WarmCheckpoint,
-        WarmImageIdentity, WarmLaunchMeta, WireSymbol, attach_image, beside, cache,
-        checked_opt_image_key, decide_today_warm_launch, decode_opt_inlined_deps_in,
-        defer_image_republish, drive_tiered_with_live, explore_env, export_machine,
-        finish_sota_scan_epoch, image_matches_opt, launcher_beside, load_opt_cas,
+        Isa, ItemKey, JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, Lazy,
+        Lent, LentError, Locality, LoopError, LtHashMap, LtoProducerId, Namespace, Nanos, Needed,
+        Needs, OptLookup, OptOverride, Os, OwnError, ParentError, PoolClock, PrevWarmImage,
+        PromotedOpt, Ran, ReachableRoots, ReachableWave, RecordId, RecordsDir, ReservedTag,
+        RunSymbol, SLOT_FLAG_OPT, SLOT_INDEX_RECORD_DOMAIN, SOTA_EPOCH_REC_DOMAIN, Slot,
+        SotaScanEpoch, StoreAlloc, SymbolTierTable, TIERED_RUN_ID, Telemetry, TestValue, ThreadId,
+        TierName, TierStorage, TierUpDispatch, TierUpFront, TierUpOutcome, TierUpUp, TierUpWork,
+        TierUpWorkerId, TieredPool, Up, Vec, VerifiedPromotion, WALK_END_WAIT, WARM_META_LEN,
+        Waiter, WakePipe, WarmCheckpoint, WarmImageIdentity, WarmLaunchMeta, WireSymbol,
+        attach_image, beside, cache, checked_opt_image_key, decide_today_warm_launch,
+        decode_opt_inlined_deps_in, defer_image_republish, drive_tiered_with_live, explore_env,
+        export_machine, finish_sota_scan_epoch, image_matches_opt, launcher_beside, load_opt_cas,
         load_opt_cas_for_machine_with_deps, load_sota_scan_epoch, load_warm_launch_meta,
         mapped_image, opt_deps_ptr_key, opt_digest_of, opt_ptr_key, opt_ptr_key_with_inlined,
         plan_checkpoint, plan_opt_probes, portable_opt_machine, publish_sota_writes, read_record,
@@ -7265,7 +7261,7 @@ mod tests {
         else {
             panic!("expected Today");
         };
-        let mut groups = GuardedVec::new();
+        let mut groups = Vec::new();
         groups.extend(today.groups());
         if let Err(err) = needs.place_ahead(groups.as_slice(), &mut boot_out) {
             panic!("place_ahead: {err:?}");
@@ -7305,7 +7301,7 @@ mod tests {
                 .collect::<std::vec::Vec<_>>()
         };
 
-        let mut vars = GuardedVec::new();
+        let mut vars = Vec::new();
         start_env(command.iter().copied(), "/h/records", "unit:00", &mut vars);
         for name in ["BLAZE_LAUNCH_WORKSPACE", blaze_launch::telemetry::VAR, "BLAZE_LAUNCH_EXPLORE"]
         {
@@ -7326,7 +7322,7 @@ mod tests {
         )
         .expect("encode grants")
         .expect("wire");
-        let mut vars = GuardedVec::new();
+        let mut vars = Vec::new();
         start_env(
             [("PATH", "/bin"), (crate::grant_spec::VAR, "1:all")].into_iter(),
             "/h/records",
@@ -7348,7 +7344,7 @@ mod tests {
     #[test]
     fn process_grants_always_reach_a_fresh_runtime_with_inherited_streams() {
         for wire in ["1:", "1:fs-read=.", "1:all"] {
-            let mut vars = GuardedVec::new();
+            let mut vars = Vec::new();
             start_env(
                 [("PATH", "/bin"), (crate::grant_spec::VAR, "1:all")].into_iter(),
                 "/h/records",
@@ -7444,8 +7440,8 @@ mod tests {
     #[test]
     fn explore_opens_only_when_requested_and_refuses_without_telemetry() {
         use blaze_run::viewer::OpenExplore;
-        fn var<'a>(vars: &[(&str, &'a str)], name: &str) -> GuardedVec<&'a str> {
-            let mut out = GuardedVec::new();
+        fn var<'a>(vars: &[(&str, &'a str)], name: &str) -> Vec<&'a str> {
+            let mut out = Vec::new();
             for &(n, v) in vars {
                 if n == name {
                     out.push(v);
@@ -7456,7 +7452,7 @@ mod tests {
 
         let sample =
             std::fmt::format(core::format_args!("/h/{}/app.telem", blaze_paths::home::RUN));
-        let mut vars = GuardedVec::new();
+        let mut vars = Vec::new();
         explore_env(OpenExplore::No, Telemetry::On(sample.as_str()), &mut vars).must("default run");
         assert_eq!(var(&vars, blaze_launch::telemetry::VAR).as_slice(), [sample.as_str()]);
         assert!(
@@ -7464,13 +7460,13 @@ mod tests {
             "default `blaze run` must not set BLAZE_LAUNCH_EXPLORE"
         );
 
-        let mut vars = GuardedVec::new();
+        let mut vars = Vec::new();
         explore_env(OpenExplore::Open, Telemetry::On(sample.as_str()), &mut vars)
             .must("--open run");
         assert_eq!(var(&vars, blaze_launch::telemetry::VAR).as_slice(), [sample.as_str()]);
         assert_eq!(var(&vars, "BLAZE_LAUNCH_EXPLORE").as_slice(), ["1"]);
 
-        let mut vars = GuardedVec::new();
+        let mut vars = Vec::new();
         match explore_env(OpenExplore::Open, Telemetry::DisabledByEnv, &mut vars) {
             Err(OwnError::OpenWithoutTelemetry { .. }) => {}
             Err(other) => panic!("--open with telemetry disabled by the env: {other:?}"),
@@ -9386,7 +9382,7 @@ mod tests {
                     .must("ignore absent caller")
             );
             // A producer can seal a stale summary over otherwise valid slots.
-            let mut stale = GuardedVec::new();
+            let mut stale = Vec::new();
             stale.extend_from_slice(view.raw());
             let digest = view.header.opt_digest;
             let at = stale[..crate::boot_image::TABLE_START]
@@ -9550,7 +9546,7 @@ mod tests {
         needs.observe_demand(WireSymbol(sym_of(1)));
         needs.observe_demand(WireSymbol(sym_of(1)));
         assert_eq!(needs.confirmed_demand().as_slice(), &[sym_of(1)]);
-        let mut full = GuardedVec::with_capacity(run_parent::DEMAND_LIMIT);
+        let mut full = Vec::with_capacity(run_parent::DEMAND_LIMIT);
         full.extend(
             (0..run_parent::DEMAND_LIMIT)
                 .map(|i| sym_of(u128::try_from(i).must("demand index fits u128"))),
@@ -9632,7 +9628,7 @@ mod tests {
         // suffices because dispatch only hands tickets to idle workers.
         let config = JitConfig { max_speculative_queued: 1, ..JitConfig::new(4, 0, DEMAND_BOUND) };
         let mut sched = JitScheduler::new(config).must("scheduler");
-        let mut effects = GuardedVec::new();
+        let mut effects = Vec::new();
         let mut pending = ByHash::with_hasher(foldhash::fast::FixedState::default());
         for id in [6, 4, 3, 1, 5] {
             if id == 4 {

@@ -27,7 +27,6 @@
 //! `test test_loop::tests::control_a_kept_failure_is_caught ... ok`,
 //! `test test_loop::tests::control_a_pass_for_a_test_not_run_is_caught ... ok`.
 
-use blaze_run::guarded::GuardedVec;
 use blaze_run::plan::{Address, Config, Exit, Filter, Ignored, Ran};
 use blaze_run::postings::{Ask, FnName};
 use blaze_run::report::Style;
@@ -137,9 +136,9 @@ struct World {
     versions: [u64; FNS],
     /// The versions when the head was last written: what "moved since the head" is against.
     seen: [u64; FNS],
-    head: Option<GuardedVec<u8>>,
-    postings: Option<GuardedVec<u8>>,
-    store: Vec<(Address, Slot, GuardedVec<u8>)>,
+    head: Option<Vec<u8>>,
+    postings: Option<Vec<u8>>,
+    store: Vec<(Address, Slot, Vec<u8>)>,
     fail: Option<usize>,
     hang: Option<usize>,
     unbuilt: Option<usize>,

@@ -10466,7 +10466,7 @@ impl<'f> BodiesStage<'f> {
                 }
             }
         }
-        let mut ordered = blaze_run::guarded::GuardedVec::with_capacity(refused.len());
+        let mut ordered = Vec::with_capacity(refused.len());
         ordered.extend(refused.iter().map(|(cause, stats)| (cause, stats)));
         ordered.sort_unstable_by(|(left, left_stats), (right, right_stats)| {
             right_stats.count.cmp(&left_stats.count).then(left.cmp(right))

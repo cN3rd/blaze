@@ -488,8 +488,8 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
     let path = "src/main.rs";
     let name = Name::file(path.as_bytes());
     let items = view.items();
-    let mut parts = blaze_run::guarded::GuardedVec::with_capacity(items.len());
-    let mut bodies = blaze_run::guarded::GuardedVec::with_capacity(items.len());
+    let mut parts = Vec::with_capacity(items.len());
+    let mut bodies = Vec::with_capacity(items.len());
     for (index, entry) in items.enumerate() {
         if crate::work::checked_body_view(view, &entry.item).is_some()
             || crate::work::expansion_entry_view(view, &entry.item, text)

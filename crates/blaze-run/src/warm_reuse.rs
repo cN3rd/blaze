@@ -181,13 +181,12 @@ pub struct PlannedSlot {
     pub disposition: SlotDisposition,
 }
 
-/// Error returned by [`plan_warm_launch`] when input slot manifests are malformed or allocation fails.
+/// Error returned by [`plan_warm_launch`] when input slot manifests are malformed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(Debug))]
 pub enum WarmReuseError {
     DuplicatePrevSymbol { symbol_digest: [u8; 32] },
     DuplicateCurrentSymbol { symbol_digest: [u8; 32] },
-    AllocFailure,
 }
 
 /// Action selected by [`plan_warm_launch`].
@@ -347,13 +346,13 @@ fn plan_warm_launch_planted(
     let prev_slice = if prev.slots.is_sorted_by_key(|row| row.symbol_digest) {
         prev.slots
     } else {
-        sort_slots(&mut prev_sorted, prev.slots, |row| row.symbol_digest)?;
+        sort_slots(&mut prev_sorted, prev.slots, |row| row.symbol_digest);
         prev_sorted.as_slice()
     };
     ensure_unique_prev(prev_slice)?;
 
     let mut cur_sorted = CapVec::new();
-    sort_slots(&mut cur_sorted, current_slots, |row| row.symbol_digest)?;
+    sort_slots(&mut cur_sorted, current_slots, |row| row.symbol_digest);
     ensure_unique_current(cur_sorted.as_slice())?;
 
     let output = || CapVec::new();
@@ -422,15 +421,10 @@ fn plan_warm_launch_planted(
 }
 
 #[inline]
-fn sort_slots<T: Copy>(
-    scratch: &mut CapVec<T>,
-    slots: &[T],
-    symbol: impl Fn(&T) -> [u8; 32],
-) -> Result<(), WarmReuseError> {
-    scratch.try_reserve(slots.len()).map_err(|_| WarmReuseError::AllocFailure)?;
+fn sort_slots<T: Copy>(scratch: &mut CapVec<T>, slots: &[T], symbol: impl Fn(&T) -> [u8; 32]) {
+    scratch.reserve(slots.len());
     scratch.extend_from_slice(slots);
     scratch.sort_unstable_by_key(symbol);
-    Ok(())
 }
 
 fn ensure_unique_prev(sorted: &[PlacedSlotRecord]) -> Result<(), WarmReuseError> {
@@ -467,7 +461,7 @@ mod tests {
     use alloc::collections::BTreeMap;
     use core::fmt;
 
-    use crate::guarded::GuardedVec;
+    use alloc::vec::Vec;
 
     use blaze_sim::{Broken, Config, Tape, Verdict, check, search};
 
@@ -524,16 +518,16 @@ mod tests {
         prev: PrevWarmImage<'_>,
         current_slots: &[CurrentSlotSpec],
         current_identity: WarmImageIdentity,
-    ) -> (GuardedVec<PlannedSlot>, GuardedVec<PlannedSlot>, GuardedVec<PlannedSlot>) {
+    ) -> (Vec<PlannedSlot>, Vec<PlannedSlot>, Vec<PlannedSlot>) {
         let epoch_matches = prev.identity.sota_tier_epoch == current_identity.sota_tier_epoch;
         let prev_map: BTreeMap<[u8; 32], PlacedSlotRecord> =
             prev.slots.iter().copied().map(|r| (r.symbol_digest, r)).collect();
-        let mut sorted_cur = GuardedVec::from_iter(current_slots.iter().copied());
+        let mut sorted_cur = Vec::from_iter(current_slots.iter().copied());
         sorted_cur.sort_by_key(|c| c.symbol_digest);
 
-        let mut carry = GuardedVec::default();
-        let mut recomp = GuardedVec::default();
-        let mut promo = GuardedVec::default();
+        let mut carry = Vec::default();
+        let mut recomp = Vec::default();
+        let mut promo = Vec::default();
         for cur in sorted_cur {
             match prev_map.get(&cur.symbol_digest).copied() {
                 Some(p) if p.code_key == cur.code_key => match (p.tier, cur.desired_tier) {
@@ -605,8 +599,8 @@ mod tests {
             sota_root: if root_same { prev_identity.sota_root } else { Some(digest_u32(2, 201)) },
         };
 
-        let mut prev_slots = GuardedVec::with_capacity(n_slots);
-        let mut cur_slots = GuardedVec::with_capacity(n_slots);
+        let mut prev_slots = Vec::with_capacity(n_slots);
+        let mut cur_slots = Vec::with_capacity(n_slots);
         for i in 0..n_slots {
             let idx = must_ok(u32::try_from(i), "small");
             let sym = digest_u32(0xAA, idx);
@@ -825,7 +819,7 @@ mod tests {
     #[test]
     fn sparse_index_only_proves_baseline_keys() {
         use super::WarmSlotIndex;
-        let mut rows: GuardedVec<_> = (0..4096u32)
+        let mut rows: Vec<_> = (0..4096u32)
             .map(|i| WarmSlotIndex::row(digest_u32(1, i), i, digest_u32(2, i)))
             .collect();
         rows.sort_unstable();
@@ -847,8 +841,8 @@ mod tests {
             sota_root: Some(digest_u32(2, 7)),
             sota_tier_epoch: 9,
         };
-        let mut prev_slots = GuardedVec::with_capacity(500);
-        let mut cur_slots = GuardedVec::with_capacity(500);
+        let mut prev_slots = Vec::with_capacity(500);
+        let mut cur_slots = Vec::with_capacity(500);
         for i in 0..500u32 {
             let sym = digest_u32(0x10, i);
             let key = digest_u32(0x20, i);

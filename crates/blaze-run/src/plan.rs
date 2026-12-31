@@ -26,11 +26,11 @@ use hashbrown::hash_map::Entry;
 
 use alloc::collections::{BTreeSet, BinaryHeap};
 
-use crate::guarded::GuardedVec;
 use crate::postings::{Ask, Postings};
 use crate::{
     Nanos, TestId, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimRejection, UnifiedSimRun,
 };
+use alloc::vec::Vec;
 
 /// Where a result is filed: H(test id, asks, answers), computed by the driver.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -469,7 +469,7 @@ pub struct Plan<'c, 'r> {
     plan_id: u64,
     config: Config<'c>,
     /// The tests that passed the filter, in the order asked; `by_test` indexes them by id.
-    rows: GuardedVec<Row<'r>>,
+    rows: Vec<Row<'r>>,
     by_test: Map<TestId, usize, FixedState>,
     /// Rows waiting to start, longest estimated duration first.
     /// Equal-priority ties (notably cold runs where every test has `priority == u64::MAX`) break by
@@ -498,7 +498,7 @@ impl<'c, 'r> Plan<'c, 'r> {
         Ok(Plan {
             plan_id: NEXT_PLAN_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed),
             config,
-            rows: GuardedVec::new(),
+            rows: Vec::new(),
             by_test: Map::with_hasher(FixedState::default()),
             queue: BinaryHeap::new(),
             looking: 0,
@@ -957,7 +957,7 @@ impl<'c, 'r> Plan<'c, 'r> {
             return;
         }
         // A late tick can cover several start times. Emit in asked order across all of them.
-        let mut due = GuardedVec::new();
+        let mut due = Vec::new();
         while let Some(&(deadline, at)) = self.deadlines.first() {
             if deadline > now {
                 break;
@@ -1028,7 +1028,7 @@ fn duplicate_moves_issue_one_lookup_and_completion_never_needs_the_rows() {
     let bytes = must_ok(encode(&[(least, test), (other, test)]), "encode postings");
     let postings = must_ok(Postings::open(bytes.as_slice()), "open postings");
     let mut plan = must_ok(Plan::new(config), "plan");
-    let mut out = GuardedVec::new();
+    let mut out = Vec::new();
     must_ok(
         plan.decide(&asked, &kept, &[other, other, least, other], &postings, Nanos(0), &mut out),
         "decide",
@@ -1036,7 +1036,7 @@ fn duplicate_moves_issue_one_lookup_and_completion_never_needs_the_rows() {
     assert_eq!(out.as_slice(), &[Effect::Look { test }]);
 
     // An all-rows scan would incorrectly report completion on this empty slice.
-    let rows = core::mem::replace(&mut plan.rows, GuardedVec::new());
+    let rows = core::mem::replace(&mut plan.rows, Vec::new());
     assert!(!plan.done());
     plan.rows = rows;
     must_ok(plan.looked(test, false, Nanos(0), &mut out), "miss");

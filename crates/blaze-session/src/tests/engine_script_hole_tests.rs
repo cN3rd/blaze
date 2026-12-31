@@ -120,7 +120,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
         if unkept.is_some() {
             checkout.clear();
         }
-        let mut cells = blaze_run::guarded::GuardedVec::with_capacity(checkout.len());
+        let mut cells = Vec::with_capacity(checkout.len());
         for read in checkout.iter() {
             cells.push((read.name(), read.answer));
         }

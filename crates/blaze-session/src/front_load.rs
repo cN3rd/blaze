@@ -4034,7 +4034,7 @@ pub(crate) mod tests {
                 0,
                 "record head must be 16-aligned"
             );
-            let mut buf = blaze_run::guarded::GuardedVec::with_capacity(head.len() + raw.len());
+            let mut buf = Vec::with_capacity(head.len() + raw.len());
             buf.extend_from_slice(head);
             buf.extend_from_slice(&raw);
             buf
@@ -4163,7 +4163,7 @@ pub(crate) mod tests {
         let encode_with_surface = |key: Key, surface: ContentId| {
             let head = pack_file_items_head(key, digest, surface, raw.len());
             let Ok(head) = head.try_as_slice() else { panic!("encode record head") };
-            let mut buf = blaze_run::guarded::GuardedVec::with_capacity(head.len() + raw.len());
+            let mut buf = Vec::with_capacity(head.len() + raw.len());
             buf.extend_from_slice(head);
             buf.extend_from_slice(&raw);
             buf
@@ -4306,7 +4306,7 @@ pub(crate) mod tests {
         )
         .expect("linked names");
         let scope = blaze_world::check_scope::check_scope_in(&Graph, 0, true).expect("scope");
-        let mut places = blaze_run::guarded::GuardedVec::with_capacity(inputs.len());
+        let mut places = Vec::with_capacity(inputs.len());
         lang_places_of(&scope, &Graph, |place| places.push(place));
         assert_eq!(places.as_slice(), &[0, 1]);
         let index = blaze_ladder::front2::index::Index::from_source_in(&names, places.as_slice())
@@ -4508,8 +4508,7 @@ pub(crate) mod tests {
                 payload.len(),
             );
             let Ok(head) = head.try_as_slice() else { panic!("encode record head") };
-            let mut whole =
-                blaze_run::guarded::GuardedVec::with_capacity(head.len() + payload.len());
+            let mut whole = Vec::with_capacity(head.len() + payload.len());
             whole.extend_from_slice(head);
             whole.extend_from_slice(payload);
             blaze_scope::resolve::aligned(&whole, scope_storage)
@@ -4593,7 +4592,7 @@ pub(crate) mod tests {
         let make_record = |surface: ContentId| {
             let head = pack_file_items_head(cas_key, digest, surface, raw.len());
             let Ok(head) = head.try_as_slice() else { panic!("encode record head") };
-            let mut buf = blaze_run::guarded::GuardedVec::with_capacity(head.len() + raw.len());
+            let mut buf = Vec::with_capacity(head.len() + raw.len());
             buf.extend_from_slice(head);
             buf.extend_from_slice(&raw);
             buf
@@ -4877,9 +4876,7 @@ pub(crate) mod tests {
                     .get()
                     .and_then(CachedPackFileItems::owned_record)
                     .expect("owned cold bytes");
-                blaze_run::guarded::GuardedVec::from_slice(
-                    record.record_bytes().expect("encoded record"),
-                )
+                record.record_bytes().expect("encoded record").to_vec()
             };
             assert_eq!(bytes(&first).as_slice(), bytes(&second).as_slice());
         }
@@ -5327,7 +5324,7 @@ pub(crate) mod tests {
         let outline_calls_ref = &outline_calls;
         let arrived_ref = &arrived;
 
-        let mut results = blaze_run::guarded::GuardedVec::with_capacity(THREADS);
+        let mut results = Vec::with_capacity(THREADS);
         std::thread::scope(|scope| {
             let mut handles = std::vec::Vec::with_capacity(THREADS);
             for _ in 0..THREADS {
@@ -5795,8 +5792,7 @@ pub(crate) mod tests {
                 payload.len(),
             );
             let Ok(head) = head.try_as_slice() else { panic!("encode record head") };
-            let mut full =
-                blaze_run::guarded::GuardedVec::with_capacity(head.len() + payload.len());
+            let mut full = Vec::with_capacity(head.len() + payload.len());
             full.extend_from_slice(head);
             full.extend_from_slice(payload);
             let key = Key(ContentId::of("front_load advance_snapshot test key", &full));

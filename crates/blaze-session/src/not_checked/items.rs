@@ -18,8 +18,6 @@
 //! name the one case: the refusal's debug, the record's error). [`keep`] reads it back where
 //! print.rs counts it.
 
-use blaze_run::guarded::GuardedVec;
-
 use crate::CliError;
 
 /// One item the check could not check, as print.rs kept it from its finding.
@@ -38,7 +36,7 @@ pub(crate) struct Unchecked<'f> {
 /// `into` with the finding's file: nothing is copied. A finding not of that form is a typed
 /// refusal naming the rule (rule 3): it is never counted as some other item.
 pub(crate) fn keep<'f>(
-    into: &mut GuardedVec<Unchecked<'f>>,
+    into: &mut Vec<Unchecked<'f>>,
     file: Option<&'f str>,
     words: &'f [u8],
 ) -> Result<(), CliError> {
@@ -55,8 +53,7 @@ pub(crate) fn keep<'f>(
         return Err(refused);
     };
     let file = file.unwrap_or("<no file>");
-    into.try_reserve(1)
-        .map_err(|_| CliError::Text { what: "cannot keep another item not checked" })?;
+    into.reserve(1);
     into.push(Unchecked { cause, file, item });
     Ok(())
 }

@@ -2676,7 +2676,7 @@ fn run(
     // its package is served: `script_unit::outputs_given` makes the `DEP_<LINKS>_*` pairs and
     // what each producer serves (brief S1), wasm or native alike, the one function the census's
     // exporter calls too (rule 30).
-    let mut given = blaze_run::guarded::GuardedVec::with_capacity(job.producers.len());
+    let mut given = Vec::with_capacity(job.producers.len());
     for producer in job.producers.iter() {
         let (links, dep) = (producer.links, producer.name);
         let opened = match payload_parts(producer.bytes) {
@@ -2994,8 +2994,7 @@ fn run(
         );
     }
     // The record's reads, in the run's frame until the record is made.
-    let mut reads =
-        blaze_run::guarded::GuardedVec::with_capacity(ran.reads.len() + job.producers.len());
+    let mut reads = Vec::with_capacity(ran.reads.len() + job.producers.len());
     // A member's tree is the checkout: what it read there is a read of today's file. A fetched
     // package's tree is its record, pinned by the lock in the graph's source: its reads (files,
     // listings, git facts from the lock's commit) are functions of that pin.

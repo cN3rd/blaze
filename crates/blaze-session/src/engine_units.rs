@@ -63,7 +63,7 @@ use blaze_drive::{Condition, Input, Key, Kind, Locate, Name, Part, Task, TaskFai
 use blaze_engine::SMap;
 use blaze_engine::{Row, Stage};
 use blaze_ids::ContentId;
-use blaze_run::guarded::GuardedVec;
+
 use std::path::Path;
 use std::vec::Vec;
 
@@ -127,8 +127,8 @@ impl<'b, 'a> Back<'b, 'a> {
 
     /// The stored answer's `Fetch` names, sorted (so the first fetch that moved is the same on
     /// every machine, rule 25). Names only: no row is read.
-    fn fetches(&self) -> GuardedVec<Name> {
-        let mut fetches = GuardedVec::new();
+    fn fetches(&self) -> Vec<Name> {
+        let mut fetches = Vec::new();
         fetches.extend(self.stored.names().iter().copied().filter(|name| name.kind == Kind::Fetch));
         fetches.sort_unstable();
         fetches
@@ -664,9 +664,9 @@ fn held_stands<'f>(
 /// reads) and record key, and each stored fetch that stands with its out.
 struct Standing {
     graph_out: ContentId,
-    graph_reads: GuardedVec<(Name, ContentId)>,
+    graph_reads: Vec<(Name, ContentId)>,
     graph_record: Key,
-    fetches: GuardedVec<(Name, ContentId)>,
+    fetches: Vec<(Name, ContentId)>,
 }
 
 /// `Ok` when, under the sweep's `proof`, the stored graph stands with every input no sweep row
@@ -706,10 +706,10 @@ fn stood(
     let Some(graph_record) = back.record(name)? else {
         return Ok(Err(UnitsCause::Refused(BackRefused::NoKey)));
     };
-    let mut graph_reads = GuardedVec::with_capacity(row.reads.len());
+    let mut graph_reads = Vec::with_capacity(row.reads.len());
     graph_reads.extend(row.reads.iter().map(|(id, out)| (id.of, *out)));
     let stored_fetches = back.fetches();
-    let mut fetches = GuardedVec::with_capacity(stored_fetches.len());
+    let mut fetches = Vec::with_capacity(stored_fetches.len());
     for fetch in stored_fetches.iter() {
         let Some(row) = back.row(*fetch)? else {
             return Err(
@@ -842,8 +842,8 @@ fn fetch_fallbacks(
     pending: &[Name],
     _env: &FetchEnv<'_>,
     _workers: core::num::NonZeroU32,
-) -> Result<GuardedVec<PreAdopt>, CliError> {
-    let mut out = GuardedVec::with_capacity(pending.len());
+) -> Result<Vec<PreAdopt>, CliError> {
+    let mut out = Vec::with_capacity(pending.len());
     out.resize(pending.len(), PreAdopt::Fallback);
     Ok(out)
 }
@@ -1278,7 +1278,7 @@ pub(crate) fn stored_graph_at<'m>(
 /// never an edition chosen for it.
 #[cfg(test)]
 pub(crate) struct Editions {
-    roots: GuardedVec<(String, blaze_surface::Edition)>,
+    roots: Vec<(String, blaze_surface::Edition)>,
 }
 
 #[cfg(test)]
@@ -1313,7 +1313,7 @@ pub(crate) fn stored_editions(
         Ok(decoded) => decoded,
         Err(why) => return Ok(Err(BackRefused::Graph { key, why })),
     };
-    let mut roots = GuardedVec::new();
+    let mut roots = Vec::new();
     let list = match sections.crates() {
         Ok(Some(list)) => list,
         Ok(None) => return Ok(Ok(Editions { roots })),

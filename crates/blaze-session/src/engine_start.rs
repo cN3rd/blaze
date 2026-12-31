@@ -22,7 +22,7 @@ use blaze_drive::Key;
 use blaze_drive::key::KINDS;
 use blaze_drive::{Command, Kind, Tool};
 use blaze_ids::ContentId;
-use blaze_run::guarded::GuardedVec;
+
 use blaze_world::crate_list::CrateGraph as _;
 use core::fmt;
 
@@ -2225,7 +2225,7 @@ fn save_native_image_memo(
                 return Ok(());
             }
             let Ok(count) = u32::try_from(words.len()) else { return Ok(()) };
-            let mut buf: GuardedVec<u8> = GuardedVec::with_capacity(38 + words.len() * 64);
+            let mut buf: Vec<u8> = Vec::with_capacity(38 + words.len() * 64);
             buf.extend_from_slice(&image_key.0.0);
             buf.push(1);
             buf.push(match load_mode {
@@ -3819,7 +3819,7 @@ pub(crate) fn run_tests_status(
         let mut curr_root = decoded_curr_root;
         let mut digest_ctx = None;
         let mut expose_bins = false;
-        let mut specs = GuardedVec::with_capacity(inventory.suites.len());
+        let mut specs = Vec::with_capacity(inventory.suites.len());
         for (_, unit) in inventory.suites.iter() {
             let builder =
                 crate::run_parent::builder_for(unit.edition.name(), overflow, panic, producer, isa)
@@ -3987,7 +3987,7 @@ pub(crate) fn run_tests_status(
                 // Each dirty suite's native image, as `run` has its program's (engine_native.rs `image_for`):
                 // clean cached suites skip native image linking completely, and pure-Rust dirty Linux suites
                 // hit the CAS memo with zero `CrateScope` reads and zero segment mmaps.
-                let mut images = GuardedVec::with_capacity(inventory.suites.len());
+                let mut images = Vec::with_capacity(inventory.suites.len());
                 for (at, (_, unit)) in inventory.suites.iter().enumerate() {
                     if !dirty.is_suite_dirty(at) || !crate::native_image::linked(list, unit.at) {
                         images.push(Ok(None));
@@ -4061,7 +4061,7 @@ pub(crate) fn run_tests_status(
                     }
                 }
                 let names_storage = run_names::NamesStorage::default();
-                let mut bin_suites = GuardedVec::new();
+                let mut bin_suites = Vec::new();
                 let mut bin_native_errors = std::collections::BTreeMap::new();
                 for (found, bin_unit) in inventory.bins.iter() {
                     if !needed_bins.contains(&(bin_unit.package, bin_unit.bin_name)) {
@@ -4145,7 +4145,7 @@ pub(crate) fn run_tests_status(
                     });
                 }
                 let package_storage = crate::test_drive::PackageStorage::default();
-                let mut runnable = GuardedVec::with_capacity(inventory.suites.len());
+                let mut runnable = Vec::with_capacity(inventory.suites.len());
                 // Each dirty test unit runs in its package's root, told its package's variables
                 // (test_drive.rs `PackageRun`); clean cached suites skip crates/names loading.
                 let checkout = standing.place.served.root_text();

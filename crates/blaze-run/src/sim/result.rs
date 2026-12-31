@@ -8,7 +8,7 @@
 //! `test sim::result::every_cut_of_a_record_is_refused ... ok`,
 //! `test sim::result::a_failure_beside_a_pass_is_one_flaky_finding ... ok`.
 use super::key;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 use crate::plan::{Address, Failure, NotKept};
 use crate::postings::FnName;
 use crate::result::{
@@ -44,8 +44,8 @@ fn failed<'r>(run: u64, ended: Ended<'r>, output: Captured<'r>) -> Verdict<'r> {
 
 /// Every pass (kept, and not kept for each reason), and every ending with and without a place,
 /// with no output, a short output and an output over the cap.
-fn table<'r>(short: &'r [u8], long: &'r [u8], refused: &'r str) -> GuardedVec<Verdict<'r>> {
-    let mut out = GuardedVec::from_iter([Verdict::Pass(pass(1, Ok(())))]);
+fn table<'r>(short: &'r [u8], long: &'r [u8], refused: &'r str) -> Vec<Verdict<'r>> {
+    let mut out = Vec::from_iter([Verdict::Pass(pass(1, Ok(())))]);
     out.push(Verdict::Pass(Passed { output: Some(key(5)), ..pass(1, Ok(())) }));
     for why in [
         NotKept::Clock,
@@ -90,7 +90,7 @@ fn table<'r>(short: &'r [u8], long: &'r [u8], refused: &'r str) -> GuardedVec<Ve
 fn every_result_round_trips() {
     assert_eq!(VERSION, 3);
     assert_eq!(PASS_LEN, 16);
-    let long = GuardedVec::from_iter(core::iter::repeat_n(b'y', OUTPUT_CAP + 1_000));
+    let long = Vec::from_iter(core::iter::repeat_n(b'y', OUTPUT_CAP + 1_000));
     let refused = "/Users/someone/.ssh/known_hosts";
     for value in table(b"hello\n\xff", &long, refused) {
         let bytes = must_ok(value.encode(), "a table value encodes");
@@ -133,7 +133,7 @@ fn every_result_round_trips() {
 /// not allow is refused by its place.
 #[test]
 fn every_cut_of_a_record_is_refused() {
-    let long = GuardedVec::from_iter(core::iter::repeat_n(b'y', OUTPUT_CAP + 10));
+    let long = Vec::from_iter(core::iter::repeat_n(b'y', OUTPUT_CAP + 10));
     for value in table(b"out", &long, "/etc/passwd") {
         let bytes = must_ok(value.encode(), "a table value encodes");
         let bytes = bytes.as_slice();
@@ -145,7 +145,7 @@ fn every_cut_of_a_record_is_refused() {
                 bytes.len()
             );
         }
-        let mut more = GuardedVec::from_iter(bytes.iter().copied());
+        let mut more = Vec::from_iter(bytes.iter().copied());
         more.push(0);
         assert!(matches!(open(&more), Err(ResultError::Length { .. })));
     }
@@ -176,8 +176,8 @@ fn every_cut_of_a_record_is_refused() {
 /// An address's two slots, as the store holds them: each written once.
 #[derive(Default)]
 struct Store {
-    pass: Option<GuardedVec<u8>>,
-    failure: Option<GuardedVec<u8>>,
+    pass: Option<Vec<u8>>,
+    failure: Option<Vec<u8>>,
 }
 
 impl Store {
@@ -236,7 +236,7 @@ fn a_failure_beside_a_pass_is_one_flaky_finding() {
     // A pass, then a failure: both readable, one finding; a second failure adds none and
     // leaves the first in its slot; a second pass adds none.
     let mut store = Store::default();
-    let mut found = GuardedVec::default();
+    let mut found = Vec::default();
     for value in [Verdict::Pass(passed), first, second, Verdict::Pass(passed)] {
         found.extend(store.file(&value));
     }
@@ -258,7 +258,7 @@ fn a_failure_beside_a_pass_is_one_flaky_finding() {
 
     // A failure, then a pass: the same one finding.
     let mut store = Store::default();
-    let mut found = GuardedVec::default();
+    let mut found = Vec::default();
     for value in [first, Verdict::Pass(passed), second] {
         found.extend(store.file(&value));
     }

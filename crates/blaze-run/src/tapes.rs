@@ -53,9 +53,9 @@
 use core::fmt;
 
 use crate::TestId;
-use crate::guarded::GuardedVec;
 use crate::head::le32;
 use crate::plan::Address;
+use alloc::vec::Vec;
 
 /// The record's magic.
 const MAGIC: [u8; 4] = *b"BZTP";
@@ -331,7 +331,7 @@ impl core::error::Error for TapesError {}
 /// on what was written (one checker for both sides); on an error `out` is left as it was given.
 /// Counts and lengths are checked before anything is written, so an over-cap record never
 /// allocates its size.
-pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), TapesError> {
+pub fn encode(rec: &TapesRecord<'_>, out: &mut Vec<u8>) -> Result<(), TapesError> {
     let (least, most) = rec.kind.counts();
     let count = match u32::try_from(rec.tapes.len()) {
         Ok(n) if (least..=most).contains(&(n as usize)) => n,
@@ -359,11 +359,7 @@ pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), Tap
         }
     }
     let start = out.len();
-    out.try_reserve(size).map_err(|_| TapesError::Reserve {
-        size: out.len(),
-        additional: size,
-        reason: "allocation failed",
-    })?;
+    out.reserve(size);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.push(rec.kind.byte());
@@ -599,9 +595,9 @@ mod tests {
         Entry, Field, PathProblem, SeedRange, TapeKind, TapesError, TapesRecord, encode, open,
     };
     use crate::TestId;
-    use crate::guarded::GuardedVec;
     use crate::plan::Address;
     use crate::test_support::{must_ok, must_some};
+    use alloc::vec::Vec;
 
     fn key(n: u64) -> [u8; 32] {
         let mut out = [0; 32];
@@ -611,8 +607,8 @@ mod tests {
 
     /// Encodes `rec`, opens it, checks every field and entry, encodes the view again and checks
     /// the bytes are equal; returns the bytes.
-    fn round_trip(rec: &TapesRecord<'_>) -> GuardedVec<u8> {
-        let mut bytes = GuardedVec::new();
+    fn round_trip(rec: &TapesRecord<'_>) -> Vec<u8> {
+        let mut bytes = Vec::new();
         must_ok(encode(rec, &mut bytes), "a well-formed record encodes");
         let view = must_ok(open(bytes.as_slice()), "written bytes open");
         assert_eq!(
@@ -626,7 +622,7 @@ mod tests {
         assert_eq!(view.tape(rec.tapes.len()), None);
         let mut buf = [Entry { primitives: 0, tape: &[] }; 8];
         let again_rec = must_some(view.record(&mut buf), "at most 8 entries in this test");
-        let mut again = GuardedVec::new();
+        let mut again = Vec::new();
         must_ok(encode(&again_rec, &mut again), "the view encodes");
         assert_eq!(
             again.as_slice(),
@@ -664,7 +660,7 @@ mod tests {
         let (test, address, path) =
             (TestId(key(7)), Address(key(9)), "blaze_run::tapes::tests::magic");
         let failing = [Entry { primitives: 1, tape: b"1" }];
-        let mut tapes = GuardedVec::new();
+        let mut tapes = Vec::new();
         must_ok(
             encode(
                 &TapesRecord { kind: TapeKind::Failing, test, address, path, tapes: &failing },
@@ -750,7 +746,7 @@ mod tests {
         );
 
         // An unsorted pair: refused by encode, and by open when the bytes are swapped by hand.
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         let unsorted =
             [Entry { primitives: 1, tape: b"1 3" }, Entry { primitives: 1, tape: b"1 2" }];
         let refused = encode(
@@ -775,7 +771,7 @@ mod tests {
         assert_eq!(open(&swapped).map(|v| v.len()), Err(TapesError::Order { tape: 1 }));
         // One tape twice, even under two versions, is two values under one key (rule 21).
         let twice = [Entry { primitives: 1, tape: b"5" }, Entry { primitives: 2, tape: b"5" }];
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         assert_eq!(
             encode(
                 &TapesRecord { kind: TapeKind::Corpus, test, address, path, tapes: &twice },
@@ -785,7 +781,7 @@ mod tests {
         );
 
         // Caps and forms, each by name.
-        let mut out = GuardedVec::new();
+        let mut out = Vec::new();
         assert_eq!(
             encode(
                 &TapesRecord { kind: TapeKind::Failing, test, address, path, tapes: &[] },
@@ -794,11 +790,11 @@ mod tests {
             Err(TapesError::Count { kind: TapeKind::Failing, count: 0 })
         );
         // 65 tapes, sorted (four-digit numbers sort as text in numeric order).
-        let mut texts = GuardedVec::new();
+        let mut texts = Vec::new();
         for n in 0..65u64 {
             texts.push(blaze_sim::text::print(&[1_000 + n]));
         }
-        let mut many = GuardedVec::new();
+        let mut many = Vec::new();
         for text in texts.iter() {
             many.push(Entry { primitives: 1, tape: text.as_bytes() });
         }
@@ -848,7 +844,7 @@ mod tests {
         assert!(out.is_empty(), "no refused record left bytes behind");
 
         // Another version, kind or trailing bytes are not this record.
-        let mut good = GuardedVec::new();
+        let mut good = Vec::new();
         must_ok(encode(&rec, &mut good), "encodes");
         let mut other = good.clone();
         other[4] = 2;

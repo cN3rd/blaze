@@ -551,7 +551,7 @@ fn decode_stage_names_exp_blob(
         return None;
     }
     // Several calls can share one record. Every call must resolve and every record must be used.
-    let mut seen = blaze_run::guarded::GuardedVec::with_capacity(rec_count);
+    let mut seen = Vec::with_capacity(rec_count);
     seen.resize(rec_count, false);
     let digest = stage_names_exp_digest(dir, expansions_out_domain, |key| {
         let pos = records.as_slice().binary_search_by_key(&key, |(k, _)| *k).ok()?;
@@ -1726,7 +1726,7 @@ impl Par for SysrootPar {
         let next = AtomicUsize::new(0);
         let next_ref = &next;
         let helpers = par_workers.saturating_sub(1).min(n.saturating_sub(1));
-        let mut slots = blaze_run::guarded::GuardedVec::with_capacity(n);
+        let mut slots = Vec::with_capacity(n);
         slots.extend((0..n).map(|_| None));
         let mut failed = None;
         std::thread::scope(|scope| {

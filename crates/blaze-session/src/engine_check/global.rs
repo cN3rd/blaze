@@ -15,7 +15,7 @@ use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
 use blaze_ids::{ContentId, Hasher};
 use blaze_keyed::kind::ReservedTag;
 use blaze_ladder::front2::tables::head::{FrozenHead, WANT_BYTES, want_bytes};
-use blaze_run::guarded::GuardedVec;
+
 use blaze_scope::public_api::PublicApiSlice;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -565,7 +565,7 @@ fn check_heads<'a>(
                 return Err("a dependency head belongs to a different Names record or producer");
             }
             if let Some(rows) = index.as_mut() {
-                rows.try_reserve(1).map_err(|_| "cannot index dependency shard")?;
+                rows.reserve(1);
                 rows.push((record, row.payload_range()));
             }
         }
@@ -781,18 +781,18 @@ impl Globals {
                 .len()
                 .checked_add(32)
                 .ok_or_else(|| invalid("dependency payload length overflow"))?;
-            let mut payload = GuardedVec::new();
-            payload.try_reserve(len).map_err(|_| invalid("cannot allocate dependency payload"))?;
+            let mut payload = Vec::new();
+            payload.reserve(len);
             payload.extend_from_slice(&names.0.0);
             payload.extend_from_slice(raw);
-            batches.entry(names).or_insert_with(|| GuardedVec::new()).push((key, payload));
+            batches.entry(names).or_insert_with(|| Vec::new()).push((key, payload));
         }
         for (names, batch) in batches {
             let unit =
                 Arc::make_mut(&mut self.units).get_mut(&names).ok_or_else(|| CliError::Text {
                     what: "a dependency head was frozen before probing its closed crate",
                 })?;
-            let mut items = GuardedVec::new();
+            let mut items = Vec::new();
             if let Some(previous) = &unit.mounted {
                 let bytes = previous.bytes()?;
                 for (key, range) in previous.rows.iter() {
@@ -1073,7 +1073,7 @@ fn names_shard_mount_survives_a_private_edit_and_rejects_corruption() {
     let mounted = {
         // Force an unaligned BZCS row and drop the fetched image before using the mount.
         let bytes = first.api.as_bytes();
-        let mut image = GuardedVec::<u8>::with_capacity(bytes.len() + 1);
+        let mut image = Vec::<u8>::with_capacity(bytes.len() + 1);
         if image.as_ptr().wrapping_add(offset).align_offset(16) == 0 {
             image.push(0);
         }

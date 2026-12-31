@@ -56,7 +56,6 @@ pub use self::declare::{CompiledNamed, Named, NamedOptimized, Resolve};
 use crate::Plant;
 pub use crate::first_call::Symbol;
 use crate::first_call::{Waiters, expired};
-use crate::guarded::GuardedVec;
 use crate::registry::RunEvent;
 #[cfg(not(test))]
 use crate::tier::{Identities, Inlined, usable};
@@ -105,8 +104,8 @@ pub use blaze_code::Read;
 /// the compile's task before it ends), the slots its code calls through, and its read list.
 pub struct FastRecord {
     pub code: CodeRef,
-    pub callees: GuardedVec<SlotId>,
-    pub reads: GuardedVec<Read>,
+    pub callees: Vec<SlotId>,
+    pub reads: Vec<Read>,
 }
 
 /// The fast tier's compiler: the type checker and codegen behind one call (the real one comes
@@ -366,13 +365,13 @@ pub struct Parent {
     deadlines: BTreeSet<(Nanos, SlotId)>,
     queues: [VecDeque<SlotId>; 3],
     /// Each record being made, and the slots whose compiles lack it: the few in flight.
-    making: BTreeMap<RecordKey, GuardedVec<SlotId>>,
+    making: BTreeMap<RecordKey, Vec<SlotId>>,
     running: u32,
     running_background: u32,
     /// What this run placed before `main`, in order: the next startup image.
-    placed: GuardedVec<Placement>,
+    placed: Vec<Placement>,
     /// The image this run started from (empty without one), and whether one was given.
-    image: GuardedVec<Placement>,
+    image: Vec<Placement>,
     warmed: bool,
     start: Start,
     now: Nanos,
@@ -429,10 +428,7 @@ impl Parent {
         let slots = u32::try_from(n).map_err(|_| Error::Full { most: u32::MAX })?;
         let ids = Self::index_functions(functions)?;
         let mut table = Vec::new();
-        table.try_reserve(n).map_err(|_| Error::Config {
-            what: "cannot reserve parent slot table",
-            value: u64::from(slots),
-        })?;
+        table.reserve(n);
         for function in functions {
             table.push(Row { function: *function, state: State::Unasked, hooks: Hooks::NONE });
         }
@@ -447,8 +443,8 @@ impl Parent {
             deadlines: BTreeSet::new(),
             queues: [VecDeque::new(), VecDeque::new(), VecDeque::new()],
             making: BTreeMap::new(),
-            placed: GuardedVec::new(),
-            image: GuardedVec::new(),
+            placed: Vec::new(),
+            image: Vec::new(),
             warmed: false,
 
             running: 0,
@@ -544,7 +540,7 @@ impl Parent {
     pub fn warm(
         &mut self,
         image: Option<&[Placement]>,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         if self.warmed || self.start != Start::NotYet {
             return Err(Error::WarmLate);
@@ -568,7 +564,7 @@ impl Parent {
 
     /// `main` returned: the image is written when what was placed before it differs, in set or
     /// order, from the image the run started from.
-    pub fn ended(&mut self, out: &mut GuardedVec<Effect>) {
+    pub fn ended(&mut self, out: &mut Vec<Effect>) {
         if self.placed.as_slice() != self.image.as_slice() {
             out.push(Effect::WriteImage);
         }
@@ -580,7 +576,7 @@ impl Parent {
         needed: &[SlotId],
         history: &[SlotId],
         now: Nanos,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         if self.start != Start::NotYet {
             return Err(Error::StartedTwice);
@@ -634,7 +630,7 @@ impl Parent {
         thread: ThreadId,
         slot: SlotId,
         now: Nanos,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         self.now = self.now.max(now);
@@ -671,7 +667,7 @@ impl Parent {
         slots: &[SlotId],
         hooks: Hooks,
         on: bool,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         for slot in slots {
             self.check(*slot)?;
@@ -704,7 +700,7 @@ impl Parent {
         &mut self,
         slot: SlotId,
         code: CodeRef,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let State::Ready { .. } = self.state(slot) else {
@@ -733,7 +729,7 @@ impl Parent {
     }
 
     /// Wants `slot` at `priority`: looked up first, or moved up in its queue.
-    fn want(&mut self, slot: SlotId, priority: Priority, out: &mut GuardedVec<Effect>) {
+    fn want(&mut self, slot: SlotId, priority: Priority, out: &mut Vec<Effect>) {
         match self.state(slot) {
             State::Unasked => {
                 self.set(slot, State::Looking { priority });
@@ -772,7 +768,7 @@ impl Parent {
         &mut self,
         slot: SlotId,
         found: Option<Found<'_>>,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let State::Looking { priority } = self.state(slot) else {
@@ -807,7 +803,7 @@ impl Parent {
         slot: SlotId,
         ended: Compiled<'_>,
         now: Nanos,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let (priority, deadline, late) = match self.state(slot) {
@@ -850,7 +846,7 @@ impl Parent {
                         Some(slots) if slots.last() == Some(&slot) => continue,
                         Some(slots) => slots.push(slot),
                         None => {
-                            let mut slots = GuardedVec::new();
+                            let mut slots = Vec::new();
                             slots.push(slot);
                             {
                                 self.making.insert(*key, slots);
@@ -877,7 +873,7 @@ impl Parent {
         &mut self,
         key: RecordKey,
         result: Result<(), Why>,
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         let slots = { self.making.remove(&key) };
         let Some(slots) = slots else {
@@ -906,7 +902,7 @@ impl Parent {
     }
 
     /// The driver's clock: every compile past its deadline fails its askers.
-    pub fn tick(&mut self, now: Nanos, out: &mut GuardedVec<Effect>) {
+    pub fn tick(&mut self, now: Nanos, out: &mut Vec<Effect>) {
         self.now = self.now.max(now);
         for slot in expired(&self.deadlines, self.now) {
             // State::deadline indexes only pending work. Only a compile already
@@ -931,7 +927,7 @@ impl Parent {
         tier: Tier,
         code: CodeRef,
         callees: &[SlotId],
-        out: &mut GuardedVec<Effect>,
+        out: &mut Vec<Effect>,
     ) {
         self.set(slot, State::Ready { tier, code });
         let function = self.instance(slot);
@@ -969,7 +965,7 @@ impl Parent {
         false
     }
 
-    fn fail(&mut self, slot: SlotId, error: CompileError, out: &mut GuardedVec<Effect>) {
+    fn fail(&mut self, slot: SlotId, error: CompileError, out: &mut Vec<Effect>) {
         self.set(slot, State::Failed { error, compiling: None });
         out.push(Effect::Say(RunEvent::Failed { function: error.function }));
         self.answer(slot, Answer::Failed(error), out);
@@ -980,7 +976,7 @@ impl Parent {
     }
 
     /// Answers `slot`'s waiters in the order they asked, and the start if it waited.
-    fn answer(&mut self, slot: SlotId, answer: Answer, out: &mut GuardedVec<Effect>) {
+    fn answer(&mut self, slot: SlotId, answer: Answer, out: &mut Vec<Effect>) {
         self.waiters.wake(slot, |thread| out.push(Effect::Answer { thread, slot, answer }));
         let pending = { self.startup.remove(&slot) };
         if !pending {
@@ -992,14 +988,14 @@ impl Parent {
         }
     }
 
-    fn begin_if_ready(&mut self, out: &mut GuardedVec<Effect>) {
+    fn begin_if_ready(&mut self, out: &mut Vec<Effect>) {
         if self.start == Start::Waiting && self.startup.is_empty() {
             self.start = Start::Begun;
             out.push(Effect::Begin);
         }
     }
 
-    fn refuse_start(&mut self, error: CompileError, out: &mut GuardedVec<Effect>) {
+    fn refuse_start(&mut self, error: CompileError, out: &mut Vec<Effect>) {
         if self.start == Start::Waiting {
             self.start = Start::Refused;
             {
@@ -1011,7 +1007,7 @@ impl Parent {
 
     /// Starts what the workers may take: asks on any free worker, background work only while
     /// one worker stays free.
-    fn pump(&mut self, out: &mut GuardedVec<Effect>) {
+    fn pump(&mut self, out: &mut Vec<Effect>) {
         for priority in PRIORITIES {
             let background = priority != Priority::Asked;
             loop {

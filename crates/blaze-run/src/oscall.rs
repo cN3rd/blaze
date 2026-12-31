@@ -742,11 +742,11 @@ mod tests {
     use super::{
         Class, Clock, Kind, Op, RULES, Rule, Site, classify, classify_with, key, key_with, rule,
     };
-    use crate::guarded::GuardedString;
     use crate::plan::NotKept;
+    use alloc::string::String;
 
-    fn binary_path(root: &str, name: &str) -> GuardedString {
-        let mut path = GuardedString::from_str(root);
+    fn binary_path(root: &str, name: &str) -> String {
+        let mut path = String::from(root);
         path.push_str(blaze_paths::home::BINS);
         path.push_str("/");
         path.push_str(name);

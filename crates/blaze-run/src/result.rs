@@ -31,11 +31,11 @@
 
 use core::fmt;
 
-use crate::guarded::GuardedVec;
 use crate::head::{le32, le64, word as key};
 use crate::plan::{Address, Failure, NotKept};
 use crate::postings::FnName;
 use crate::{CheckoutKey, Nanos, TestId};
+use alloc::vec::Vec;
 
 /// The most of a run's captured output a failure keeps: its LAST bytes, the ones nearest the
 /// failure. The digest covers all of it.
@@ -359,11 +359,11 @@ fn check_output(tail: usize, total: u64) -> Result<(), ResultError> {
 impl<'r> Verdict<'r> {
     /// The record's bytes. Refuses a text over [`TEXT_CAP`] (see [`capped`]) and a
     /// tail that is not the last `min(total, OUTPUT_CAP)` bytes (see [`Captured::of`]).
-    pub fn encode(&self) -> Result<GuardedVec<u8>, ResultError> {
+    pub fn encode(&self) -> Result<Vec<u8>, ResultError> {
         match self {
             Verdict::Pass(pass) => {
                 let len = if pass.output.is_some() { PASS_OUTPUT_LEN } else { PASS_LEN };
-                let mut out = { GuardedVec::with_capacity(len) };
+                let mut out = { Vec::with_capacity(len) };
                 out.extend_from_slice(&MAGIC);
                 out.extend_from_slice(&VERSION.to_le_bytes());
                 out.push(PASS);
@@ -400,7 +400,7 @@ impl<'r> Verdict<'r> {
                         cap: OUTPUT_CAP,
                     })?;
                 let len = FAIL_FIXED + w.text.len() + fail.output.tail.len();
-                let mut out = { GuardedVec::with_capacity(len) };
+                let mut out = { Vec::with_capacity(len) };
                 out.extend_from_slice(&MAGIC);
                 out.extend_from_slice(&VERSION.to_le_bytes());
                 out.push(FAIL);

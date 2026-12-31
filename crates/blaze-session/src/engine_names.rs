@@ -684,7 +684,7 @@ pub(crate) struct NamesStage<'f> {
     /// Each crate entered so far, by name: its key and out, `None` when it failed.
     made: Vec<(Name, Option<(Key, ContentId)>)>,
     /// Each crate's result, in the order entered.
-    pub(crate) results: blaze_run::guarded::GuardedVec<Published>,
+    pub(crate) results: Vec<Published>,
     /// Wave-0 pre-pass and Kahn forward-wake parallelism stats (`names_parallel_preparse_ms`,
     /// `names_max_in_flight`, `names_avg_parallelism`).
     pub(crate) parallel_stats: engine_outlines::NamesParallelStats,
@@ -952,7 +952,7 @@ impl<'f> NamesStage<'f> {
             target: None,
             failed_out: work::failed_out(),
             made: Vec::new(),
-            results: blaze_run::guarded::GuardedVec::new(),
+            results: Vec::new(),
             parallel_stats: engine_outlines::NamesParallelStats::default(),
             oracle: Vec::new(),
             oracle_missed: Vec::new(),
@@ -4595,10 +4595,9 @@ fn unoutlined<'p>(
     resolved: &'p Resolved,
     outlined: &[Outlined],
     cap: usize,
-) -> Result<blaze_run::guarded::GuardedVec<NeedFile<'p>>, EngineCheckError> {
+) -> Result<Vec<NeedFile<'p>>, EngineCheckError> {
     let (files, _, data) = resolved.checkout_reads();
-    let mut needed: blaze_run::guarded::GuardedVec<NeedFile<'p>> =
-        blaze_run::guarded::GuardedVec::new();
+    let mut needed: Vec<NeedFile<'p>> = Vec::new();
     let mut count = 0u32;
     let mut last = None;
     let modules = files

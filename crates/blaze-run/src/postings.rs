@@ -13,8 +13,8 @@
 use core::fmt;
 
 use crate::TestId;
-use crate::guarded::GuardedVec;
 use crate::head::le32;
+use alloc::vec::Vec;
 
 /// A function instance by its stable name: its item and type arguments, never its code. An edit
 /// of the body leaves the name and moves the code identity it is answered by. Becomes the front
@@ -109,12 +109,12 @@ impl core::error::Error for PostingsError {}
 
 /// The record's bytes for `pairs`, in any order and with repeats: sorted and each once, so equal
 /// sets give equal bytes.
-pub fn encode(pairs: &[(Ask, TestId)]) -> Result<GuardedVec<u8>, PostingsError> {
+pub fn encode(pairs: &[(Ask, TestId)]) -> Result<Vec<u8>, PostingsError> {
     let mut scratch;
     let rows = if pairs.iter().zip(pairs.iter().skip(1)).all(|(a, b)| a < b) {
         pairs
     } else {
-        scratch = GuardedVec::from_slice(pairs);
+        scratch = pairs.to_vec();
         scratch.sort_unstable();
         scratch.dedup();
         scratch.as_slice()
@@ -127,7 +127,7 @@ pub fn encode(pairs: &[(Ask, TestId)]) -> Result<GuardedVec<u8>, PostingsError> 
         .and_then(|n| n.checked_add(HEADER))
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(PostingsError::TooMany { rows: rows.len() })?;
-    let mut out = { GuardedVec::with_capacity(len) };
+    let mut out = { Vec::with_capacity(len) };
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&count.to_le_bytes());

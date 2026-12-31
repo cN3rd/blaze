@@ -15,9 +15,9 @@ use core::mem::offset_of;
 
 use blaze_format::{FormatError, Own, Record, Slice, Writer, WriterOpts, open, record};
 
-use crate::guarded::GuardedVec;
 use crate::registry::RunEvent;
 use crate::{CheckoutKey, InstanceKey, Nanos, TestId};
+use alloc::vec::Vec;
 
 record! {
     /// One flush of a run's events, by columns of equal length (but `checkouts`).
@@ -116,7 +116,7 @@ fn column<T: Record>(
 
 /// Keep a single batch whenever its longest relative offset fits i32. Larger
 /// flushes use consecutive aligned batches in the same stream.
-pub fn write(events: &[RunEvent]) -> GuardedVec<u8> {
+pub fn write(events: &[RunEvent]) -> Vec<u8> {
     // Per row: one kind, two u64s, a key and at most one checkout. Only
     // the kinds column needs padding (to the next u64).
     const MAX_ROWS: usize = ((i32::MAX.unsigned_abs() as usize) - 7) / 81;
@@ -127,7 +127,7 @@ pub fn write(events: &[RunEvent]) -> GuardedVec<u8> {
             .saturating_add(events.len().saturating_mul(48))
             .saturating_add(began.saturating_mul(32));
         if distance > (1usize << 31) {
-            let mut stream = GuardedVec::new();
+            let mut stream = Vec::new();
             for chunk in events.chunks(MAX_ROWS) {
                 let batch = write_batch(chunk);
                 stream.extend_from_slice(batch.as_slice());
@@ -138,7 +138,7 @@ pub fn write(events: &[RunEvent]) -> GuardedVec<u8> {
     write_batch(events)
 }
 
-fn write_batch(events: &[RunEvent]) -> GuardedVec<u8> {
+fn write_batch(events: &[RunEvent]) -> Vec<u8> {
     let mut writer = Writer::new(WriterOpts { schema: Batch::SCHEMA, alloc: Own, capacity: None });
     let kinds = column(&mut writer, events, |event| Some(row(event).0));
     let at = column(&mut writer, events, |event| Some(row(event).1));
@@ -169,7 +169,7 @@ fn write_batch(events: &[RunEvent]) -> GuardedVec<u8> {
 }
 
 /// Read one flush, including consecutive batches for oversized flushes.
-pub fn read(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> {
+pub fn read(buffer: &[u8], out: &mut Vec<RunEvent>) -> Result<(), Bad> {
     if buffer.len() <= (i32::MAX.unsigned_abs() as usize) {
         return read_batch(buffer, out);
     }
@@ -191,7 +191,7 @@ pub fn read(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> {
     Ok(())
 }
 
-fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> {
+fn read_batch(buffer: &[u8], out: &mut Vec<RunEvent>) -> Result<(), Bad> {
     let batch = open::<Batch>(buffer).map_err(Bad::Format)?;
     let kinds = batch.kinds.follow(buffer).map_err(Bad::Format)?;
     let at = batch.at.follow(buffer).map_err(Bad::Format)?;
@@ -208,9 +208,7 @@ fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> 
     if checkouts.len() != began {
         return Err(Bad::Checkouts { len: checkouts.len(), began });
     }
-    out.try_reserve(rows).map_err(|_| {
-        Bad::Format(FormatError::Invalid { at: 0, what: "cannot reserve decoded event rows" })
-    })?;
+    out.reserve(rows);
     let mut next_checkout = checkouts.iter();
     let columns = kinds.iter().zip(at).zip(values).zip(keys);
     for (row, (((&kind, &timestamp), value_ref), &key)) in columns.enumerate() {
@@ -264,7 +262,7 @@ fn owned_writer_round_trips_event_columns() {
         RunEvent::Ended { at: Nanos(29), status: -1 },
     ];
     let written = write(&events);
-    let mut opened = GuardedVec::new();
+    let mut opened = Vec::new();
     crate::test_support::must_ok(read(&written, &mut opened), "event batch opens");
     assert_eq!(opened.as_slice(), &events);
 }

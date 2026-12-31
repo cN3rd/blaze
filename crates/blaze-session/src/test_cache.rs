@@ -5798,7 +5798,7 @@ mod tests {
             &[Ask::Read(r_file)],
             "only edited fixture file ask must move"
         );
-        let mut affected = blaze_run::guarded::GuardedVec::new();
+        let mut affected = Vec::new();
         postings2[0].tests_of(Ask::Read(r_file), &mut affected);
         assert_eq!(
             affected.as_slice(),

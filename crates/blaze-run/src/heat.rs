@@ -18,7 +18,7 @@
 #[cfg(test)]
 use crate::Plant;
 use crate::SlotId;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 /// The heat's parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,7 +50,7 @@ impl core::error::Error for Error {}
 pub struct Heat {
     config: Config,
     /// A flag a slot: given to the tier (once, for the run). One column, scanned by nothing.
-    hot: GuardedVec<bool>,
+    hot: Vec<bool>,
     #[cfg(test)]
     pub(crate) plant: Plant,
 }
@@ -61,11 +61,8 @@ impl Heat {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });
         }
         let count = slots as usize;
-        let mut hot = GuardedVec::new();
-        hot.try_reserve(count).map_err(|_| Error::Config {
-            what: "cannot reserve heat table",
-            value: u64::from(slots),
-        })?;
+        let mut hot = Vec::new();
+        hot.reserve(count);
         hot.resize(count, false);
         Ok(Heat {
             config,
@@ -89,7 +86,7 @@ impl Heat {
     /// `slot`'s count stub reached zero. Pushes `slot` to `hot` the one time it becomes hot;
     /// a later event of the same slot (a stub that fired again before its word was gone) is
     /// nothing.
-    pub fn reached(&mut self, slot: SlotId, hot: &mut GuardedVec<SlotId>) -> Result<(), Error> {
+    pub fn reached(&mut self, slot: SlotId, hot: &mut Vec<SlotId>) -> Result<(), Error> {
         let slots = u32::try_from(self.hot.len()).unwrap_or(u32::MAX);
         let Some(was) = self.hot.get_mut(slot.index()) else {
             return Err(Error::NoSlot { slot, slots });

@@ -421,11 +421,7 @@ fn compiled_subsystem_code_ids_with(
                         code_id_of(blaze_unit_graph::Resolution::pass),
                         code_id_of(blaze_fetch::fetch::Machine::poll),
                         code_id_of(blaze_fetch::fetch::Machine::answered),
-                        code_id_of(
-                            blaze_run::plan::Plan::decide::<
-                                blaze_run::guarded::GuardedVec<blaze_run::plan::Effect>,
-                            >,
-                        ),
+                        code_id_of(blaze_run::plan::Plan::decide::<Vec<blaze_run::plan::Effect>>),
                     ]
                 },
             ),

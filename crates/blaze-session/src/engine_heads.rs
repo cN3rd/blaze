@@ -7872,7 +7872,7 @@ mod nested {
         assert!(by_path.any_at(path, |idx| outlined[idx].name == second_slot));
         assert_eq!(by_path.canonical_of(first_slot), first_slot);
         assert_eq!(by_path.canonical_of(second_slot), first_slot);
-        let mut siblings = blaze_run::guarded::GuardedVec::new();
+        let mut siblings = Vec::new();
         by_path.for_each_sibling(&outlined, second_slot, |slot| siblings.push(slot));
         assert_eq!(siblings.as_slice(), [first_slot, second_slot]);
 

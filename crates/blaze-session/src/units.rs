@@ -1335,10 +1335,7 @@ pub(crate) fn script_closure_digests<'a>(
     checkout_dirs: &[crate::graph::CheckoutDir],
     standing_followed: Option<&crate::sweep::Followed>,
     rows: &mut Rows,
-) -> Result<
-    Result<blaze_run::guarded::GuardedVec<(ContentId, ContentId)>, crate::names::ScriptClosure>,
-    CliError,
-> {
+) -> Result<Result<Vec<(ContentId, ContentId)>, crate::names::ScriptClosure>, CliError> {
     let roots = modules.map(|(subject, package, version)| ClosureRoot {
         subject,
         package,
@@ -1347,7 +1344,7 @@ pub(crate) fn script_closure_digests<'a>(
     });
     let walked =
         closure_digests(root, stamps, roots, lock, checkout_dirs, standing_followed, rows)?;
-    let mut digests = blaze_run::guarded::GuardedVec::with_capacity(walked.len());
+    let mut digests = Vec::with_capacity(walked.len());
     for one in walked.iter() {
         if !one.locked {
             return Ok(Err(crate::names::ScriptClosure::NoLockEntry {
@@ -1957,7 +1954,7 @@ mod tests {
     #[test]
     fn workspace_units_round_trip_preserves_member_cutoffs() {
         let source = ContentId::of("workspace units test", b"layout");
-        let mut members = blaze_run::guarded::GuardedVec::new();
+        let mut members = Vec::new();
         for path in [b"b/Cargo.toml".as_slice(), b"a/Cargo.toml"] {
             let name = Name::manifest(path);
             let mut member = Record::new(name);

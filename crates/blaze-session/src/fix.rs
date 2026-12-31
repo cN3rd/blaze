@@ -21,7 +21,7 @@
 
 use blaze_drive::Name;
 use blaze_report::frame::words::{Area, HelpKind};
-use blaze_run::guarded::GuardedVec;
+
 use std::io::Write;
 use std::path::{Component, Path};
 use std::vec::Vec;
@@ -133,7 +133,7 @@ impl core::fmt::Display for Id {
 /// shares with another finding's id. Findings with the same whole id are one finding printed
 /// twice (one per configuration): they share their length.
 pub(crate) fn lengths(listed: &mut [Listed<'_>]) {
-    let mut order: GuardedVec<&mut Id> = GuardedVec::with_capacity(listed.len());
+    let mut order: Vec<&mut Id> = Vec::with_capacity(listed.len());
     order.extend(listed.iter_mut().map(|row| &mut row.id).filter(|id| id.is_shown()));
     order.sort_unstable_by_key(|id| id.full);
     // Both neighbours constrain the whole run of identical ids.
@@ -376,19 +376,19 @@ pub(crate) struct Applied {
         not(test),
         expect(dead_code, reason = "live --fix tests verify the IDs of applied findings")
     )]
-    pub(crate) fixed: GuardedVec<Id>,
+    pub(crate) fixed: Vec<Id>,
 }
 
 /// The findings `selectors` choose, each with a fix, or the refusal.
 fn choose<'s, 'l, 'f>(
     listed: &'l [Listed<'f>],
     selectors: &[&'s str],
-) -> Result<GuardedVec<&'l Listed<'f>>, Refusal<'s>> {
-    let mut chosen: GuardedVec<&'l Listed<'f>> = GuardedVec::new();
+) -> Result<Vec<&'l Listed<'f>>, Refusal<'s>> {
+    let mut chosen: Vec<&'l Listed<'f>> = Vec::new();
     // Each finding contributes at most three labels, and each ID can match at
     // most FULL distinct prefixes. Visit a selector's matching range just once.
-    let mut labels = GuardedVec::with_capacity(listed.len().saturating_mul(3));
-    let mut by_id = GuardedVec::with_capacity(listed.len());
+    let mut labels = Vec::with_capacity(listed.len().saturating_mul(3));
+    let mut by_id = Vec::with_capacity(listed.len());
     for (at, finding) in listed.iter().enumerate() {
         labels.push(("all", at));
         labels.push((finding.code(), at));
@@ -508,7 +508,7 @@ pub(crate) fn apply<'s, W: Writer>(
         }
         texts.push(now);
     }
-    let mut fixed = GuardedVec::with_capacity(chosen.len());
+    let mut fixed = Vec::with_capacity(chosen.len());
     let _ =
         u32::try_from(texts.len()).map_err(|_| CliError::Text { what: "too many files to fix" })?;
     let mut texts = texts.into_iter();
@@ -517,7 +517,7 @@ pub(crate) fn apply<'s, W: Writer>(
         let text = texts
             .next()
             .ok_or_else(|| CliError::Text { what: "missing validated file for a fix" })?;
-        let mut bytes: GuardedVec<u8> = GuardedVec::with_capacity(text.len());
+        let mut bytes: Vec<u8> = Vec::with_capacity(text.len());
         let mut from = 0usize;
         for finding in group {
             let Some(change) = finding.fix else {
