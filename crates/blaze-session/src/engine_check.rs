@@ -22495,26 +22495,29 @@ test = false
         let workers = core::num::NonZeroU32::new(4).expect("four workers");
         let (errors, checked) =
             run_check_mode(&io, "ws", toolchain, CheckScope::Whole, false, None, workers, true);
-        assert_eq!((errors, checked.failures, checked.bodies_checked), (0, 0, 1));
+        // b804c3a827 checks main in both its library and test-view rows (D191).
+        assert_eq!((errors, checked.failures, checked.bodies_checked), (0, 0, 2));
         let stream = checked.ready_bodies.expect("successful exhaustive check");
-        let mut main = None;
+        let mut mains = std::vec::Vec::new();
         let front = std::boxed::Box::into_inner(stream)
             .finish(|item, name, facts| {
                 assert_eq!(name.kind, blaze_drive::Kind::BodyCheck);
                 assert_ne!(facts.0, blaze_ids::ContentId([0; 32]));
-                assert!(main.replace(item).is_none(), "only main has a body");
+                assert!(!mains.contains(&item), "each holder stages main once");
+                mains.push(item);
                 Ok(true)
             })
             .expect("validate witnesses")
             .expect("every staged body has a witness");
-        assert_eq!(front.typed_len(), 1);
+        assert_eq!(mains.len(), 2, "both holder units staged main");
+        assert_eq!(front.typed_len(), 2);
         let emitted = std::boxed::Box::into_inner(
             checked.early_jit.expect("worker must make main before returning its batch"),
         );
-        assert_eq!(Some(emitted.item), main);
+        assert!(mains.contains(&emitted.item), "the emitted main belongs to a checked holder");
         let record = emitted.bytes.expect("entry order").expect("lower and emit the checked main");
         blaze_ladder::code_records::EntryView::read(&record).expect("complete pre-join entry");
-        let bytes = front.get_typed_bytes(main.expect("main witness")).expect("checked main");
+        let bytes = front.get_typed_bytes(emitted.item).expect("checked main");
         blaze_typeck::checked_record::decode(bytes.as_slice()).expect("walk input");
     }
 
@@ -22530,7 +22533,8 @@ test = false
             );
             let (errors, checked) =
                 run_check_mode(&io, "ws", toolchain, CheckScope::Whole, false, None, workers, true);
-            assert_eq!((errors, checked.failures, checked.bodies_checked), (0, 0, 3));
+            // b804c3a827 checks each of these three bodies in both holder units.
+            assert_eq!((errors, checked.failures, checked.bodies_checked), (0, 0, 6));
             let mut entry = checked.early_jit.expect("worker emission before Standing");
             let main = entry.item;
             let symbol = entry.symbol.expect("entry symbol");

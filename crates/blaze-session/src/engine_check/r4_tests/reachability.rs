@@ -260,8 +260,9 @@ test = false
     );
 
     // Immediately run `blaze check` (`AllWorkspaceBodies`) on the same checkout:
-    // `main` and `app::used` MUST hit cache via identical per-item store keys, so ONLY the
-    // 200 remaining unvisited functions enter `Stage::Bodies`!
+    // `main` and `app::used` MUST reuse their scoped rows. Since b804c3a827
+    // added one BodyCheck row per holder unit, the 200 unvisited functions enter
+    // twice and the two already-checked items gain their other holder's row.
     let (whole_after_errs, whole_after) =
         run_check_in(&io, "wt_build", toolchain, CheckScope::Whole, false, None);
     assert_eq!(
@@ -271,12 +272,12 @@ test = false
     );
     assert_eq!(whole_after.bodies_skipped_unreachable, 0, "AllWorkspaceBodies must skip 0 bodies");
     assert_eq!(
-        whole_after.bodies_checked, 200,
-        "main + app::used must reuse identical per-item store keys from ReachableFromEntry (0 re-entries; only 200 unvisited bodies checked, got {})",
+        whole_after.bodies_checked, 402,
+        "main + app::used must reuse their two existing rows; only 402 other holder rows enter, got {}",
         whole_after.bodies_checked
     );
 
-    // Cold AllWorkspaceBodies on a fresh store must check all 202 bodies!
+    // Cold AllWorkspaceBodies checks all 202 bodies across their holder views.
     let io_cold = Fixture::new();
     let tc_cold = install_test_shelf(&io_cold);
     write_file_in(&io_cold, "wt_cold", "Cargo.toml", manifest);
@@ -289,8 +290,13 @@ test = false
     assert_eq!((cold_errs, cold_whole.failures), (0, 0));
     assert_eq!(cold_whole.bodies_skipped_unreachable, 0);
     assert_eq!(
-        cold_whole.bodies_checked, 202,
-        "cold AllWorkspaceBodies must check all 202 bodies (main + used + 200 unused)"
+        cold_whole.bodies_checked, 404,
+        "cold AllWorkspaceBodies checks 202 bodies in both holder views"
+    );
+    assert_eq!(
+        whole_after.bodies_checked + bin_checked.bodies_checked,
+        cold_whole.bodies_checked,
+        "the scoped rows are reused; widening checks only the missing holder rows"
     );
 }
 
