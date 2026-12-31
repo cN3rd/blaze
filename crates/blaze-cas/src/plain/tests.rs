@@ -966,7 +966,7 @@ impl Trace {
 }
 
 /// The generation a power cut left: of the head's two slots as the disk holds them right after
-/// the cut, the newest whole one whose manifest its log holds whole (its length, its CRC-32C and
+/// the cut, the newest whole one whose manifest its log holds whole (its length, its CRC-32 and
 /// its generation); 0 when none. Read by the test from the disk, not from any open: the opens
 /// after a cut flip generations of their own, numbered on from this (from 1 when it is 0), so
 /// a number an open reads later is not one a writer committed.

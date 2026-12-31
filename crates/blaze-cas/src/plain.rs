@@ -19,8 +19,8 @@
 //! - `head`, 4160 bytes: two 64-byte slots at 0 and 4096 (a sector apart, so a torn write of
 //!   one never touches the other; nothing assumes a page size). Generation `g` lives in slot
 //!   `g % 2`. A slot: 0..4 `BLPH`, 4..8 [`FORMAT`], 8..16 generation, 16..24 the manifest
-//!   log's id, 24..32 the manifest's offset in it, 32..36 its length, 36..40 its CRC-32C,
-//!   40..60 zero, 60..64 CRC-32C of 0..60. The newest whole slot whose manifest is whole is
+//!   log's id, 24..32 the manifest's offset in it, 32..36 its length, 36..40 its CRC-32,
+//!   40..60 zero, 60..64 CRC-32 of 0..60. The newest whole slot whose manifest is whole is
 //!   the committed generation. The file is made at its full length (zeros) and synced at the
 //!   store's first open, before any segment; every flip, the first included, writes one slot
 //!   in place inside one sector, so a tear can destroy only the slot being written. A short
@@ -30,7 +30,7 @@
 //! - `manifests-<id:016x>`: manifests appended at 16-byte-aligned offsets, a new log past
 //!   4 MiB (the old one retired). Checkpoints use `BLPM` for raw rows or `BLPC` for
 //!   rANS-coded rows. Up to 64 `BLPD` records follow a checkpoint in the same log.
-//!   Each links to its predecessor and checkpoint by offset, length and CRC-32C.
+//!   Each links to its predecessor and checkpoint by offset, length and CRC-32.
 //!   See `format::Manifest::encode` and `format::ManifestDelta::encode` for the layouts.
 //!   A segment's id is the first 8 bytes of its digest.
 //! - `seg-<id:016x>`, written once, never changed, and the wire format of the shared cache as
@@ -38,7 +38,7 @@
 //!   u64, 112 zero bytes); payloads
 //!   from 128 at 16-aligned offsets; `count` sorted 48-byte entries (32 key; 8 place:
 //!   offset/16 in bits 0..40, blaze-keyed's `Tag` (u16) in 40..56, zero in 56..64; 4 length;
-//!   4 CRC-32C of key, tag and payload); a 48-byte EOF footer (`BLE0` for Cold, `BLE1` for Warm,
+//!   4 CRC-32 of key, tag and payload); a 48-byte EOF footer (`BLE0` for Cold, `BLE1` for Warm,
 //!   `BLE2` for Hot, then count u32, index offset u64, and the BLAKE3 digest of every byte before
 //!   the digest). Zero records is a valid
 //!   segment (176 bytes). The geometry is blaze-keyed's (`store::{HEADER, FOOTER, ENTRY,
@@ -99,7 +99,7 @@
 //!
 //! On APFS `fsync` does not reach the media and `F_FULLFSYNC` costs milliseconds; the store is
 //! a cache. What a power cut can do is lose what the kernel had not written back, in any
-//! order across files. So: every slot and manifest carries a CRC-32C and every segment a
+//! order across files. So: every slot and manifest carries a CRC-32 and every segment a
 //! BLAKE3 digest of all its bytes; a slot whose manifest is not whole falls back to the other
 //! slot's generation; and every segment records the boot it was written in. Bytes are verified
 //! once, and the type carries the fact (`verified::Verified`, decision 18): a segment of this
@@ -112,7 +112,7 @@
 //! are checked once, at the fetch. A segment that fails is dropped and reported by name with
 //! its record count ([`Report`], logged as a warning). A read checks nothing ([`Checks`]): a
 //! byte that rots on the disk after its proof is found by [`Driven::scrub`] (the per-record
-//! CRC-32Cs, evaluated only there), by the next boot's full check, or by the consumer failing
+//! CRC-32s, evaluated only there), by the next boot's full check, or by the consumer failing
 //! on it; the store is a cache, rebuilt from what made it. With no sync, the open guarantees
 //! the generation it read whole ([`Report::whole`]) and everything at or before it; a power
 //! cut may take a later commit without a trace (durable mode syncs so it cannot).

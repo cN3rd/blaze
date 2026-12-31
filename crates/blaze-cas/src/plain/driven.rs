@@ -1091,7 +1091,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         self.core.probes()
     }
 
-    /// The explicit scrub ([`Plain::scrub`]): every record's CRC-32C against its bytes now,
+    /// The explicit scrub ([`Plain::scrub`]): every record's CRC-32 against its bytes now,
     /// over a whole store.
     pub fn scrub(&mut self) -> Result<Vec<Corrupt, A>, StoreError> {
         self.map_all_for_maintenance()?;
@@ -1968,7 +1968,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                 if format::record_crc(&entry.key, entry.tag, payload) != entry.crc {
                     return Err(StoreError::Layout {
                         segment,
-                        what: "record CRC-32C mismatch",
+                        what: "record CRC-32 mismatch",
                         at: entry.at,
                     });
                 }
@@ -2700,7 +2700,7 @@ mod sota10_commit_floor_tests {
         let before = must_ok(store.head_generation_on_disk(), "probe");
         assert!(matches!(
             store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]),
-            Err(StoreError::Layout { what: "record CRC-32C mismatch", .. })
+            Err(StoreError::Layout { what: "record CRC-32 mismatch", .. })
         ));
         assert_eq!(must_ok(store.head_generation_on_disk(), "probe"), before);
         assert!(store.core().segment(format::segment_id(&digest)).is_none());

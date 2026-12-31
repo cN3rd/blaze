@@ -10,12 +10,6 @@
 //! - A [`Fingerprint`] is the 128 bits of a result kept for early cutoff (docs/plan/design/bottom.md
 //!   section 3).
 
-#![feature(random)]
-#![cfg_attr(
-    test,
-    expect(internal_features, reason = "SipHash reference tests use the nightly SipHasher13")
-)]
-#![cfg_attr(test, feature(hashmap_internals))]
 #![deny(unsafe_code)]
 
 use core::{fmt, hash, marker::PhantomData, num::NonZeroUsize};
@@ -30,10 +24,6 @@ use blake3::hazmat::HasherExt;
 
 pub mod b3;
 pub mod bits;
-#[cfg_attr(
-    any(target_arch = "aarch64", target_arch = "x86_64"),
-    expect(unsafe_code, reason = "CRC32C instructions require the CPU feature checks in crc32c")
-)]
 pub mod crc32c;
 pub mod digest;
 pub use digest::{digest_word, fold_part};
@@ -59,8 +49,6 @@ pub mod names;
 pub mod producer;
 mod std_hash;
 pub use blake3_hash::{Blake3, Blake3Hasher};
-mod sip;
-pub use sip::{LazyKey, SipHasher, SipKey};
 #[cfg(feature = "serde")]
 mod data;
 
@@ -153,21 +141,6 @@ impl fmt::LowerHex for ContentId {
 /// Builds a [`ContentId`] from parts. It takes bytes and other content IDs only, so a dense
 /// [`Idx`] can't be hashed but by spelling out [`Idx::raw`], which a reviewer sees.
 pub struct Hasher(blake3::Hasher);
-
-/// The [`SipKey`] an image's index of `values` (in the order the image keeps them)
-/// is laid out by: the first 16 bytes of their BLAKE3 in `domain`, each value's length before
-/// it. A function of the values alone, so the same values give the same image (AGENTS.md rule
-/// 22); and unknown until they are all chosen, so none can be chosen to collide under it. Every
-/// persisted index of keys an attacker may pick (the interner's, the VFS's names) takes its
-/// key here, each in a domain of its own.
-pub fn index_key<'a>(domain: &'static str, values: impl IntoIterator<Item = &'a [u8]>) -> SipKey {
-    let mut hasher = Hasher::new(domain);
-    for value in values {
-        hasher.part(value);
-    }
-    let id = hasher.finish();
-    SipKey::new(id.first_word(), probe_hash(&id))
-}
 
 /// A hash domain whose BLAKE3 context key is derived once, on first use: what a domain hashed
 /// millions of times is declared as (`pub static KEY: Domain = Domain::new("blaze v2 key 1")`).

@@ -105,9 +105,9 @@ fn a_matching_crc_cannot_hide_different_bytes() {
         "open",
     );
     let k = key(0);
-    // The reflected CRC-32C generator, including its low bit.
+    // Two distinct five-byte inputs with the same IEEE CRC-32.
     let first = [0u8; 5];
-    let second = [0xf1, 0x76, 0xec, 0x05, 0x01];
+    let second = [0x01, 0x96, 0x30, 0x07, 0x77];
     assert_eq!(super::record_crc(&k.0, TAG, &first), super::record_crc(&k.0, TAG, &second));
     must_ok(store.put(k, Namespace::LOCAL, TAG, &first), "first");
     assert!(matches!(

@@ -1623,7 +1623,7 @@ pub(crate) const SEQS: &[Seq] = &[
         none(),
         Whole,
         Row,
-        "`FixedState`, or a `SipKey` from `Io::sip_key` for keys an outsider picks",
+        "a fixed-seed hasher",
     ),
     s(
         &[Wd("hash_map"), P(SEP), Wd("DefaultHasher")],
@@ -1631,7 +1631,7 @@ pub(crate) const SEQS: &[Seq] = &[
         none(),
         Whole,
         Row,
-        "`FixedState`, or a `SipKey` from `Io::sip_key` for keys an outsider picks",
+        "a fixed-seed hasher",
     ),
     s(
         &[Wd("hash"), P(SEP), Wd("RandomState")],
@@ -1639,7 +1639,7 @@ pub(crate) const SEQS: &[Seq] = &[
         none(),
         Whole,
         Row,
-        "`FixedState`, or a `SipKey` from `Io::sip_key` for keys an outsider picks",
+        "a fixed-seed hasher",
     ),
     s(
         &[Wd("hash"), P(SEP), Wd("DefaultHasher")],
@@ -1647,7 +1647,7 @@ pub(crate) const SEQS: &[Seq] = &[
         none(),
         Whole,
         Row,
-        "`FixedState`, or a `SipKey` from `Io::sip_key` for keys an outsider picks",
+        "a fixed-seed hasher",
     ),
     s(
         &[Wd("hashbrown"), P(SEP), Wd("HashMap")],

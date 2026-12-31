@@ -366,7 +366,7 @@ impl Verified {
         self.checked_payload(entry).unwrap_or_default()
     }
 
-    /// The caller's explicit ask, never a read's: every record's CRC-32C evaluated against its
+    /// The caller's explicit ask, never a read's: every record's CRC-32 evaluated against its
     /// bytes as they lie now, naming each that changed on the disk after its proof was made.
     /// Report findings in index order.
     pub(crate) fn scrub_into(&self, report: impl FnMut(Corrupt)) {
@@ -397,7 +397,7 @@ impl Verified {
         (i, walked)
     }
 
-    /// Check one index entry against its payload's CRC-32C and report any failure.
+    /// Check one index entry against its payload's CRC-32 and report any failure.
     fn scrub_entry(&self, row: &[u8], report: &mut impl FnMut(Corrupt)) -> u32 {
         let entry = match Entry::decode(row) {
             Ok(entry) => entry,

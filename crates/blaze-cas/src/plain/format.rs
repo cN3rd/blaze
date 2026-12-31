@@ -181,7 +181,7 @@ pub(super) const fn aligned(at: u64) -> u64 {
     crate::ceil_ratio_u64(at, ALIGN).saturating_mul(ALIGN)
 }
 
-/// The CRC-32C an entry holds: of its key, its tag (u16, little-endian) and its payload, so an
+/// The IEEE CRC-32 an entry holds: of its key, its tag (u16, little-endian) and its payload, so an
 /// entry that points at another record's bytes, or names another kind, fails it. Computed at a
 /// put and compared only by a scrub (decision 18: a read checks nothing).
 pub fn record_crc(key: &ContentId, tag: Tag, payload: &[u8]) -> u32 {
@@ -266,8 +266,8 @@ fn magic_is_foreign(prefix: &[u8]) -> bool {
 
 impl Slot {
     /// Bytes 0..4 magic `BLPH`, 4..8 format, 8..16 generation, 16..24 manifest log id, 24..32
-    /// manifest offset, 32..36 manifest length, 36..40 manifest CRC-32C, 40..60 zero, 60..64
-    /// CRC-32C of bytes 0..60. Little-endian.
+    /// manifest offset, 32..36 manifest length, 36..40 manifest CRC-32, 40..60 zero, 60..64
+    /// CRC-32 of bytes 0..60. Little-endian.
     pub(crate) fn encode(&self) -> [u8; SLOT] {
         self.encode_as(FORMAT)
     }
@@ -2790,7 +2790,7 @@ fn rans_why(error: rans::Error) -> &'static str {
 /// One index entry, [`ENTRY`] bytes: the key (0..32), the place (32..40, a u64: the payload's
 /// offset in units of [`ALIGN`] in bits 0..40, the [`Tag`] in bits 40..56, zero in 56..64; so
 /// the tag is the u16 little-endian at bytes 37..39), the payload's length (40..44) and its
-/// CRC-32C ([`record_crc`], 44..48).
+/// CRC-32 ([`record_crc`], 44..48).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Entry {
     pub key: ContentId,

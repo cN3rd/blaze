@@ -16,6 +16,7 @@ serde = ["dep:serde"]
 roots = ["dep:blaze-roots"]
 
 [dependencies]
+crc32fast = "1.5"
 foldhash.workspace = true
 blake3.workspace = true
 serde = { workspace = true, optional = true }

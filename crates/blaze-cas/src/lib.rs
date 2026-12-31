@@ -202,7 +202,7 @@ pub struct Corrupt {
 pub enum CorruptWhy {
     /// Its index entry does not decode: what is wrong with the entry.
     Entry(&'static str),
-    /// Its `len` bytes at `at` fail their CRC-32C `crc`: they changed on the disk after the
+    /// Its `len` bytes at `at` fail their CRC-32 `crc`: they changed on the disk after the
     /// segment was proved.
     Crc { len: u32, at: u64, crc: u32 },
 }
@@ -213,7 +213,7 @@ impl fmt::Display for CorruptWhy {
             CorruptWhy::Entry(what) => f.write_str(what),
             CorruptWhy::Crc { len, at, crc } => write!(
                 f,
-                "its {len} bytes at {at} fail their CRC-32C {crc:08x}: changed on the disk after the segment was proved"
+                "its {len} bytes at {at} fail their CRC-32 {crc:08x}: changed on the disk after the segment was proved"
             ),
         }
     }

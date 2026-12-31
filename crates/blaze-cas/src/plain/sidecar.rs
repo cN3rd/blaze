@@ -2,7 +2,7 @@
 //! Untrusted or missing accelerators leave the sorted segment run authoritative.
 //!
 //! Each 16-byte-aligned frame starts with a 64-byte header: magic, version, digest,
-//! entry count, the three index byte lengths, flags, and CRC-32C. Integers are
+//! entry count, the three index byte lengths, flags, and CRC-32. Integers are
 //! little-endian. The body is Ribbon, PtrHash, optional u32 row indices, then RE-PGM.
 //! The CRC covers the header before its own field and the unpadded body.
 //! Reverse frames use the Ribbon length for the digest list and entry count

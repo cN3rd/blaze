@@ -649,6 +649,7 @@ dependencies = [
  "blaze-roots",
  "blaze-sim",
  "const-hex",
+ "crc32fast",
  "foldhash",
  "hashbrown",
  "parking_lot 0.13.0",

@@ -5747,7 +5747,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             proj_segs.sort_unstable();
             proj_segs.dedup();
 
-            // Build the complete compact `ribbon` bytes OUTSIDE the exclusive flip lock (lazy CRC-32C
+            // Build the complete compact `ribbon` bytes OUTSIDE the exclusive flip lock (lazy CRC-32
             // verification of existing mapped records happens here so lock hold time is O(1)).
             // fits: the live filters are mapped or held in this process's memory.
             let Ok(estimated) =
@@ -6112,7 +6112,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     }
 
     /// The caller's explicit ask (a `scrub` command), never a read's: every record of every
-    /// segment mapped here checked against its CRC-32C as its bytes lie now. A byte that changed
+    /// segment mapped here checked against its CRC-32 as its bytes lie now. A byte that changed
     /// on the disk after its segment was proved is found here, or by the consumer that fails on
     /// it; a read never looks.
     pub fn scrub(&self) -> Vec<Corrupt, A> {
@@ -6374,7 +6374,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// Keeps `value` under `key` in the store's own batch, written by the next commit. A key
     /// already held with the same record is a no-op; with other bytes, a refusal naming it.
     ///
-    /// A matching CRC-32C is a filter. Compare the bytes before eliding a duplicate put.
+    /// A matching CRC-32 is a filter. Compare the bytes before eliding a duplicate put.
     pub fn put(
         &mut self,
         key: Key,
@@ -17557,7 +17557,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// One slice of the background pass (store-next.md, "the bound"): run after the answer by
     /// the helper a command leaves, never before it. A sealed segment is proved at a boot's
     /// open with no byte read; this walks each once a boot, at most `budget` bytes a slice
-    /// (at least one record), checking every record's CRC-32C as [`Plain::scrub`] does. A
+    /// (at least one record), checking every record's CRC-32 as [`Plain::scrub`] does. A
     /// segment walked whole is recorded for this boot (its row's boot, by a flip: the same
     /// record as the open's check), so no later slice of this boot, in this process or
     /// another, walks it again. A segment with a record that fails is lost by name and retired
