@@ -31,6 +31,7 @@ pub enum Seen {
 }
 
 impl Seen {
+    #[cfg(test)]
     pub(crate) fn with_path(&self, path: String) -> Self {
         match self {
             Self::Read { digest, .. } => Self::Read { path, digest: *digest },

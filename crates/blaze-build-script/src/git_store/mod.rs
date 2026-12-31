@@ -5,7 +5,8 @@ mod oid;
 mod pack;
 pub(crate) mod store;
 
-pub use oid::{Kind, Oid, oid_of};
+pub use oid::Oid;
+pub(crate) use oid::{Kind, oid_of};
 #[cfg(test)]
 pub(crate) use pack::DeltaWhy;
 pub(crate) use pack::PackWhy;

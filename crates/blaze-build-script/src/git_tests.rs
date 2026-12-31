@@ -291,7 +291,7 @@ fn read(mem: &mut Mem, oid: &Oid) -> Result<(Kind, std::vec::Vec<u8>), Refused> 
 }
 
 fn ask(mem: &mut Mem, folder: &str, args: &[&str]) -> Result<std::string::String, Refused> {
-    { answer(question(args), folder, Vcs::Served, mem).map(|a| a.stdout.as_str().to_string()) }
+    answer(question(args), folder, Vcs::Served, mem).map(|a| a.stdout.as_str().to_string())
 }
 
 #[test]

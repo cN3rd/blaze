@@ -8,7 +8,7 @@ use sha1::Sha1;
 
 /// An object's kind.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
+pub(crate) enum Kind {
     Commit,
     Tree,
     Blob,
@@ -38,7 +38,7 @@ impl Kind {
 }
 
 /// The id of an object of `kind` holding `bytes`.
-pub fn oid_of(kind: Kind, bytes: &[u8]) -> Oid {
+pub(crate) fn oid_of(kind: Kind, bytes: &[u8]) -> Oid {
     let mut h = Sha1::default();
     h.update(kind.name().as_bytes());
     h.update(b" ");
