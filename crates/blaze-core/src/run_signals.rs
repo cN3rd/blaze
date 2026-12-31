@@ -413,10 +413,7 @@ mod native {
     }
 
     fn caught_action(handler: extern "C" fn(c_int)) -> Action {
-        // SAFETY: an `extern "C"` function pointer has the same representation as `*const ()`,
-        // and POSIX `sa_sigaction` expects its exposed address as `sighandler_t`.
-        let addr = unsafe { core::mem::transmute::<extern "C" fn(c_int), *const ()>(handler) }
-            .expose_provenance();
+        let addr = (handler as *const ()).expose_provenance();
         disposition(addr)
     }
 
