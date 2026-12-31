@@ -83,29 +83,7 @@ pub enum SpectreMitigationMode {
     Uxtw4GiB = 2,
 }
 
-impl SpectreMitigationMode {
-    /// Number of extra guard instructions emitted before each tenant load/store.
-    #[inline]
-    pub const fn mask_instruction_count(self) -> usize {
-        match self {
-            Self::CselSlh => 4,
-            Self::AndMaskPht => 1,
-            Self::Uxtw4GiB => 0,
-        }
-    }
-
-    /// Whether this mode requires the tenant slice size to be a power of two (`x25 = 2^k - 1`).
-    #[inline]
-    pub const fn requires_power_of_two_slice(self) -> bool {
-        matches!(self, Self::AndMaskPht)
-    }
-
-    /// Whether this mode requires a 4 GiB virtual address reservation starting at `x26`.
-    #[inline]
-    pub const fn requires_4gib_guard_region(self) -> bool {
-        matches!(self, Self::Uxtw4GiB)
-    }
-}
+impl SpectreMitigationMode {}
 
 /// Memory access width for zero-instruction `Uxtw4GiB` register-offset loads and stores.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
