@@ -5,6 +5,7 @@
 // default_field_values: comptime.rs `Limits { page, .. }` (rule 83);
 #![feature(default_field_values)]
 #![feature(allocator_ext)]
+#![deny(unsafe_code)]
 
 #[forbid(unsafe_code)]
 fn write_stderr_line(prefix: &str, body: &dyn core::fmt::Display) {
@@ -18,12 +19,14 @@ fn write_stderr_line(prefix: &str, body: &dyn core::fmt::Display) {
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
 ))]
+#[allow(unsafe_code)]
 mod comptime;
 
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
 ))]
+#[allow(unsafe_code)]
 mod unix;
 
 #[cfg(any(
