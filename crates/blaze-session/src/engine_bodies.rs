@@ -775,7 +775,7 @@ fn ns_between(from: std::time::Instant, to: std::time::Instant) -> u64 {
     crate::engine_times::ns(to.saturating_duration_since(from))
 }
 
-/// One clean body's typed record in the phase's arena, hashed and CRC-32C'd on its Bodies worker
+/// One clean body's typed record in a phase-local Vec, hashed and CRC-32C'd on its Bodies worker
 /// (`engine_body_record::typed_key(bytes)`) and batch-put by [`BodiesStage::join_runs`], its key
 /// named by the view's run facts only for an unambiguous single-item entry.
 struct TypedPut {
@@ -805,7 +805,7 @@ enum RecordFailure {
 
 /// What a run hands on beside its `Done`s, filled as each body's task ends: each finding as
 /// (the body's index in the run's `Ran`s, rule, place, its message's end in `messages`), in
-/// the body's sorted order. The phase's arena, never the process heap; copied once into the
+/// the body's sorted order. These phase-local Vecs are copied once into the
 /// request's frame at the merge ([`BodiesStage::run_phase`]).
 pub(crate) struct RunOut {
     found: SVec<(usize, u16, FoundAt, usize)>,
@@ -816,7 +816,7 @@ pub(crate) struct RunOut {
     /// Each fn declared in a body a checked entry reached, as (the body's index in the run's
     /// `Ran`s, its library key): its entry's covers beside `task.items` (work.rs `covered`: "the
     /// entry's own fn and each fn declared in a body it reached"), so a call of it finds its row
-    /// (run_ids.rs `workspace_of`). Phase arena only: dropped once `MadeFacts` is written, never
+    /// (run_ids.rs `workspace_of`). Phase-local Vec only: dropped once `MadeFacts` is written, never
     /// on the stage's `Ran` row.
     locals: SVec<(usize, ItemKey)>,
     clean: u32,
@@ -5458,7 +5458,7 @@ fn note_rule<E>(said: Option<&Said<E>>, checked: bool) -> Option<u16> {
 }
 
 /// The run facts records' payloads of the bodies that ran in a run (engine_body_facts.rs), made at
-/// the merge from the run's `One`s. They live in the PHASE's arena, handed back by
+/// the merge from the run's `One`s. They live in phase-local Vecs, handed back by
 /// [`BodiesStage::run_phase`] to the caller, which drops them after that phase's put: not a field
 /// of a body's row (`Ran`) nor of the stage, and nothing of them is in the request's frame.
 pub(crate) struct MadeFacts {
@@ -9046,7 +9046,7 @@ impl<'f> BodiesStage<'f> {
         if !self.pipelined_partial {
             self.uncovered = found.uncovered;
         }
-        // Each item's results in the phase's arena: its `Done`s (in `alloc` for engine merge),
+        // Each item's results in phase-local Vecs: its `Done`s (in `alloc` for engine merge),
         // its bodies' rows and their findings ([`RunOut`]) in `at_phase`, dropped with the phase.
         let mut buffers: SVec<(Buffer, SVec<Ran<'f>>, RunOut)> = SVec::with_capacity(runs.len());
         // Each item's thread span (start, end), for the stage's floor (engine_times.rs

@@ -13910,7 +13910,7 @@ where
     };
     let entered_phase = phase_span.enter();
     drop(planning_op);
-    // The Bodies phase's run facts, in this phase's arena: made by `run_phase`, copied into the
+    // The Bodies phase's run facts, in phase-local Vecs: made by `run_phase`, copied into the
     // put below, dropped with the phase's other buffers.
     let began_ns = ns(began.duration_since(*clock));
     if mixed.is_none() {
@@ -14783,7 +14783,7 @@ fn outline_copy(one: &Outlined) -> Result<Outlined, CliError> {
 }
 
 /// The phase's tasks run by their stage: filed from the pipeline, on the pool, or by the
-/// stage's own driver. The Bodies phase hands back its run facts, in the phase's arena.
+/// stage's own driver. The Bodies phase hands back its run facts in phase-local Vecs.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "stage dispatch handles, each named")]
 fn run_stage<'d, 'f, 'r, 's, 'w, 'm, 'l>(
@@ -15089,7 +15089,7 @@ fn share_names_trees(rq: &mut Drive<'_, '_, '_, '_, '_>) {
 }
 
 /// A Bodies phase: the crates' tables and frozen heads made ready, then the bodies checked;
-/// its run facts, in the phase's arena.
+/// its run facts in phase-local Vecs.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "bodies phase handles, each named")]
 fn bodies_phase<'m>(

@@ -58,9 +58,9 @@ pub enum LentError {
     /// refused put, each by kind and length, and their first differing byte: `None` when the
     /// bytes are equal and the kind or namespace is not), and each side's namespace.
     TwoValues { two: TwoValues, namespace: Namespace, held_namespace: Namespace },
-    /// The arena's allocator refused a record of this many bytes.
+    /// The CAS write buffer could not accept a record of this many bytes.
     Arena { bytes: usize },
-    /// The arena or its metadata could not take `wanted` more of
+    /// The CAS write buffer or its metadata could not take `wanted` more of
     /// `what`: a reservation used up, or memory the kernel would not commit.
     ArenaReserve { what: &'static str, wanted: usize, why: Option<ArenaMemError> },
     /// A namespace this store does not write (a trusted builder's).
@@ -101,7 +101,7 @@ impl fmt::Display for LentError {
                 "this command's records could not take {bytes} more bytes: the allocator refused"
             ),
             LentError::ArenaReserve { what, wanted, why } => {
-                write!(f, "this command's arena could not take {wanted} more {what}")?;
+                write!(f, "this command's CAS write buffer could not take {wanted} more {what}")?;
                 match why {
                     Some(error) => write!(f, ": {error}"),
                     None => f.write_str(" (a reservation used up)"),

@@ -483,12 +483,12 @@ impl<'m> PlainPlace<'m> {
         })
     }
 
-    /// Non-lending existence check (uncommitted puts or committed segments); never pins an arena.
+    /// Non-lending existence check (uncommitted puts or committed segments); retains no record bytes.
     pub(crate) fn contains(&self, key: Key) -> Result<bool, PlaceError> {
         Ok(self.live.contains_key(&key) || self.lent.tag_of(&CasKey(key.0))?.is_some())
     }
 
-    /// Reads `key`'s bytes inside `f` without lending them past the call; never pins an arena.
+    /// Reads `key`'s bytes inside `f` without lending them past the call.
     pub(crate) fn with_bytes<R>(
         &self,
         key: Key,

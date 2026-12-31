@@ -959,8 +959,8 @@ pub(crate) fn store_refusal(key: Key, error: blaze_cas::plain::SnapshotError) ->
             lent: match why {
                 LentError::Store { .. } => "the plain store stopped",
                 LentError::TwoValues { .. } => "two values under one key",
-                LentError::Arena { .. } => "the arena's allocator refused a record",
-                LentError::ArenaReserve { .. } => "the shared arena could not take more",
+                LentError::Arena { .. } => "the CAS write buffer refused a record",
+                LentError::ArenaReserve { .. } => "the CAS write buffer could not take more",
                 LentError::NotWritable { .. } => "a namespace this store does not write",
                 LentError::PointerTag { .. } => "a pointer met where a record was asked",
                 LentError::PointsAtNothing { .. } => {
