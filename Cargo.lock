@@ -444,6 +444,7 @@ dependencies = [
  "const-hex",
  "getrandom 0.4.4",
  "libc",
+ "memmap2",
  "parking_lot 0.13.0",
  "rand_xoshiro",
  "rustix",
