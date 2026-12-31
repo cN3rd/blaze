@@ -366,7 +366,7 @@ pub const fn try_parse_rust(path: &str, text: &'static str) -> Result<Rust, PinE
                     Err(error) => return Err(error),
                 });
             } else {
-                // An archive row, read whole by `try_archives`; here its form is checked.
+                // An archive row, read whole by `archive_table`; here its form is checked.
                 if let Err(error) = archive_row(path, line, text, start, end) {
                     return Err(error);
                 }
@@ -492,18 +492,6 @@ pub const fn count_archives(text: &str) -> usize {
         start = end + 1;
     }
     count
-}
-
-/// The `N` archive rows in file order. Check syntax, count and uniqueness,
-/// retaining the first diagnostic.
-pub const fn try_archives<const N: usize>(
-    path: &str,
-    text: &'static str,
-) -> Result<[Archive; N], PinError> {
-    match archive_table::<N>(path, text) {
-        Ok((rows, _)) => Ok(rows),
-        Err(error) => Err(error),
-    }
 }
 
 // Keep the heap walk's error representation to a single index.
@@ -1254,46 +1242,6 @@ const fn decimal_u16(bytes: &[u8], start: usize, end: usize) -> Option<u16> {
     Some(value)
 }
 
-/// Parses `"MAJOR.MINOR"` (patch 0) or `"MAJOR.MINOR.PATCH"` (RFC 2523 `#[cfg(version("..."))]`)
-/// into `(major, minor, patch)`. Returns `None` for any other format (including `".."`).
-pub const fn parse_cfg_version(spec: &str) -> Option<(u16, u16, u16)> {
-    let bytes = spec.as_bytes();
-    let mut dot1 = 0;
-    while dot1 < bytes.len() && at(bytes, dot1) != b'.' {
-        dot1 += 1;
-    }
-    if dot1 == bytes.len() {
-        return None;
-    }
-    let Some(major) = decimal_u16(bytes, 0, dot1) else { return None };
-    let mut dot2 = dot1 + 1;
-    while dot2 < bytes.len() && at(bytes, dot2) != b'.' {
-        dot2 += 1;
-    }
-    let Some(minor) = decimal_u16(bytes, dot1 + 1, dot2) else { return None };
-    if dot2 == bytes.len() {
-        return Some((major, minor, 0));
-    }
-    let Some(patch) = decimal_u16(bytes, dot2 + 1, bytes.len()) else { return None };
-    Some((major, minor, patch))
-}
-
-/// Evaluates `#[cfg(version(spec))]` against a compiler release `(major, minor, patch)`:
-/// `true` iff `spec` parses as `MAJOR.MINOR[.PATCH]` and `compiler >= spec`. Unrecognized
-/// version strings (such as `".."`) evaluate `false` per RFC 2523 / rustc `cfg_version`.
-pub const fn cfg_version_holds_for(spec: &str, compiler: (u16, u16, u16)) -> bool {
-    let Some(req) = parse_cfg_version(spec) else { return false };
-    compiler.0 > req.0
-        || (compiler.0 == req.0 && compiler.1 > req.1)
-        || (compiler.0 == req.0 && compiler.1 == req.1 && compiler.2 >= req.2)
-}
-
-/// Evaluates `#[cfg(version(spec))]` against the pinned nightly's release ([`RUSTC_RELEASE_TRIPLE`]).
-/// One home for every cfg evaluator in blaze (`blaze-zir`, `blaze-expand`, `blaze-scope`).
-pub const fn cfg_version_holds(spec: &str) -> bool {
-    cfg_version_holds_for(spec, RUSTC_RELEASE_TRIPLE)
-}
-
 /// Parses `RUST.release` (e.g. `"1.101.0-nightly"`) at compile time into `(major, minor, patch)`.
 const fn parse_release_triple(path: &str, release: &str) -> Result<(u16, u16, u16), PinError> {
     let bytes = release.as_bytes();
@@ -1335,22 +1283,23 @@ mod tests {
             assert_eq!(archive(row.host, row.package, row.target), Some(row));
             assert_eq!(archive(row.host, row.package, ""), None);
         }
-        let rows = try_archives::<2>(
+        let rows = archive_table::<2>(
             "pins",
             concat!(
                 "z pkg t aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1\n",
                 "a pkg t bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 2",
             ),
-        )?;
+        )?
+        .0;
         let [first, second] = rows;
         assert_eq!((first.host, second.host), ("z", "a"));
-        assert_eq!(try_archives::<0>("pins", "")?, []);
+        assert_eq!(archive_table::<0>("pins", "")?.0, []);
         Ok(())
     }
 
     #[test]
     fn conflicting_nonadjacent_archive_pins_fail() {
-        let error = match try_archives::<3>(
+        let error = match archive_table::<3>(
             "pins",
             concat!(
                 "h pkg t aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1\n",
@@ -1501,31 +1450,5 @@ mod tests {
             Ok(value) => panic!("expected Err, got Ok({value:?})"),
         };
         assert!(error.as_str().contains("invalid JSON escape"));
-    }
-
-    #[test]
-    fn cfg_version_parses_and_compares_against_pinned_release() {
-        assert!(RUSTC_RELEASE_TRIPLE.0 >= 1 && RUSTC_RELEASE_TRIPLE.1 >= 76);
-        assert_eq!(parse_cfg_version("1.76"), Some((1, 76, 0)));
-        assert_eq!(parse_cfg_version("1.76.0"), Some((1, 76, 0)));
-        assert_eq!(parse_cfg_version("1.76.3"), Some((1, 76, 3)));
-        assert_eq!(parse_cfg_version(".."), None);
-        assert_eq!(parse_cfg_version(""), None);
-        assert_eq!(parse_cfg_version("1"), None);
-        assert_eq!(parse_cfg_version("1.76.0.1"), None);
-        assert_eq!(parse_cfg_version("1.76-nightly"), None);
-        assert_eq!(parse_cfg_version("1.76."), None);
-
-        assert!(cfg_version_holds("1.76"));
-        assert!(cfg_version_holds("1.76.0"));
-        assert!(!cfg_version_holds("99.0"));
-        assert!(!cfg_version_holds(".."));
-
-        assert!(cfg_version_holds_for("1.76", (1, 76, 0)));
-        assert!(cfg_version_holds_for("1.76.0", (1, 76, 0)));
-        assert!(!cfg_version_holds_for("1.76.1", (1, 76, 0)));
-        assert!(cfg_version_holds_for("1.76.1", (1, 76, 1)));
-        assert!(cfg_version_holds_for("1.76.9", (1, 77, 0)));
-        assert!(!cfg_version_holds_for("2.0", (1, 101, 0)));
     }
 }

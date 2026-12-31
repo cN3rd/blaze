@@ -58,7 +58,7 @@ pub fn eval_cfg_version_literal(token_text: &str) -> Option<bool> {
 }
 
 fn eval_version(kind: crate::tokens::LitKind, body: &str) -> Option<bool> {
-    // Same grammar as blaze_pins::parse_cfg_version. Only the numeric value of
+    // The pinned compiler version uses MAJOR.MINOR[.PATCH]. Only the numeric value of
     // each component is bounded. Finish decoding even after an invalid version
     // so a later fatal escape still makes the literal malformed.
     let mut parts = [0u16; 3];
