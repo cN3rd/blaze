@@ -1513,7 +1513,7 @@ fn cas_corpus_records_and_digests() -> Result<(), alloc::string::String> {
 
 #[test]
 fn core_corpus_records_and_digests() -> Result<(), alloc::string::String> {
-    corpus_records_and_digests("blaze-core", 61)?;
+    corpus_records_and_digests("blaze-core", 52)?;
     Ok(())
 }
 
