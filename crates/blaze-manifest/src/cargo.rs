@@ -98,16 +98,12 @@ pub struct Unit {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct UnitProfile {
-    pub debug_assertions: bool,
-}
+pub struct UnitProfile {}
 
 #[derive(Debug, Deserialize)]
 pub struct UnitTarget {
     pub name: String,
     pub kind: Vec<String>,
-    pub src_path: String,
-    pub edition: String,
 }
 
 #[derive(Debug, Deserialize)]

@@ -3,9 +3,7 @@
 
 use toml_edit::Document;
 
-use super::{
-    CDialect, CSafetyMode, GuestPath, NativeInputs, NativePin, PackageNativeC, PackageNativeRefused,
-};
+use super::{CDialect, CSafetyMode, NativeInputs, NativePin, PackageNativeC, PackageNativeRefused};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -38,11 +36,6 @@ fn two_inputs_are_read_sorted_with_their_grants() -> TestResult {
     assert!(!llvm.granted("blaze-stencil", |_| false), "the feature is off");
     assert!(llvm.granted("blaze-stencil", |feature| feature == "llvm-stencils"));
     assert!(!llvm.granted("cef-dll-sys", |_| true));
-    assert_eq!(
-        format!("{}", inputs.get("cef").ok_or("missing cef input")?.mount()).as_str(),
-        "/native/cef"
-    );
-    assert_eq!(format!("{}", GuestPath { name: "x" }).as_str(), "/native/x");
     Ok(())
 }
 

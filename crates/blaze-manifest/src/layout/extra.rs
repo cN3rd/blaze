@@ -46,15 +46,6 @@ impl ExtraKind {
         }
     }
 
-    /// The `[package]` key that turns its discovery off.
-    pub fn auto_key(self) -> &'static str {
-        match self {
-            ExtraKind::Test => "autotests",
-            ExtraKind::Example => "autoexamples",
-            ExtraKind::Bench => "autobenches",
-        }
-    }
-
     /// `test` when not written: "The `test` field indicates whether or not the target is tested
     /// by default by `cargo test`. The default is `true` for lib, bins, and tests."
     pub fn tested_by_default(self) -> bool {

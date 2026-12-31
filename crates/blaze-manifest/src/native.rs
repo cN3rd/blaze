@@ -67,10 +67,6 @@ impl CDialect {
             Self::Gnu23 => "gnu23",
         }
     }
-
-    pub const fn is_c23(self) -> bool {
-        matches!(self, Self::C23 | Self::Gnu23)
-    }
 }
 
 /// The safety mode selected for a native C unit.
@@ -156,8 +152,6 @@ pub struct NativeInputs {
 pub struct NativeInput {
     /// Its name: lowercase ASCII letters, digits and `-`; its mount is `/native/<name>`.
     pub name: String,
-    /// The pin file, workspace-relative, with no `.`, `..` or empty part.
-    pub pin: String,
     /// The variable set to the mount's guest path for each granted script.
     pub env: String,
     /// Which packages' build scripts are given it.
@@ -171,11 +165,6 @@ pub struct Grant {
 }
 
 impl NativeInput {
-    /// The guest path the input is mounted at: `/native/<name>`.
-    pub fn mount(&self) -> GuestPath<'_> {
-        GuestPath { name: self.name.as_str() }
-    }
-
     /// Whether `package`'s script is given this input, `on` saying which of its features are on.
     pub fn granted(&self, package: &str, on: impl Fn(&str) -> bool) -> bool {
         self.grants.iter().any(|grant| {
@@ -185,18 +174,6 @@ impl NativeInput {
                     Some(feature) => on(feature.as_str()),
                 }
         })
-    }
-}
-
-/// `/native/<name>`, written by [`fmt::Display`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct GuestPath<'n> {
-    pub name: &'n str,
-}
-
-impl fmt::Display for GuestPath<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{MOUNT}/{}", self.name)
     }
 }
 
@@ -414,12 +391,7 @@ fn read_input(name: &str, table: &Item) -> Result<NativeInput, StdString> {
             "an input granted to no package is read by nothing",
         ));
     }
-    Ok(NativeInput {
-        name: String::from(name),
-        pin: String::from(pin_text),
-        env: String::from(env_text),
-        grants,
-    })
+    Ok(NativeInput { name: String::from(name), env: String::from(env_text), grants })
 }
 
 /// A workspace-relative path without a root, drive prefix, NUL or ambiguous component.
