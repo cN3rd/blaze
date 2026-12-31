@@ -357,9 +357,9 @@ mod tests {
                 "fn f() { use crate::B; let x = 1; }\n",
             ),
             (
-                "inner fn",
+                "inner fn signature",
                 "fn f() { fn h() { let a = 1; } let x = 1; }\n",
-                "fn f() { fn h() { let a = 2; } let x = 1; }\n",
+                "fn f() { fn h(x: u8) { let a = x; } let x = 1; }\n",
             ),
             (
                 "inner const",
