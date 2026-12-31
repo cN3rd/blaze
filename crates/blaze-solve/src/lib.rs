@@ -23,7 +23,6 @@ pub mod assembly;
 pub mod canon;
 pub mod congruence;
 pub mod dbsp_impls;
-pub mod dbsp_traits;
 pub mod error;
 pub mod eval;
 pub mod facts;
@@ -69,10 +68,6 @@ pub(crate) const fn len64(len: usize) -> u64 {
 
 pub use assembly::{Clause, EnvId, Goal};
 pub use dbsp_impls::{DbspImplIndex, DbspSolverState};
-pub use dbsp_traits::{
-    CoherenceConflict, DeltaReport, DirtyAnswer, ImplDelta, ImplEntry, IncrementalTraitSolver,
-    SolveOutcome, SuperTraitDelta, SuperTraitEdge, TraitDbspError, TraitDbspPlant, TraitMeta,
-};
 pub use error::{SolveError, Stop};
 pub use eval::{Answer, Solver};
 pub use facts::{Facts, Read, Source, Stopping};

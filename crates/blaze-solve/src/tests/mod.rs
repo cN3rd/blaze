@@ -8,7 +8,6 @@ mod canon_keys;
 mod coherence;
 mod cost;
 mod dbsp_congruence;
-mod dbsp_traits;
 mod for_fields;
 mod head_shape;
 mod hidden_cause;
