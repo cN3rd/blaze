@@ -823,40 +823,73 @@ fn untouched_home_code_store_has_no_activity_and_skips_disk_head_probe() -> Test
 
 #[test]
 fn code_root_survives_a_concurrent_manifest_flip_without_pending_puts() -> TestResult<()> {
-    let sim = Sim::simulated(43);
+    let mut sim = Sim::simulated(43);
     let seed = process(sim.clone_shared(), 1)?;
-    let key = code_key(&parts(1), &builder());
-    let pointer = code_key(&parts(2), &builder());
-    let bytes = entry(1);
     let mut seed_codes = HomeCodeStore::new(&seed);
-    seed_codes.put(CodeClass::Program, key, &bytes)?;
-    seed_codes.point(CodeClass::Program, pointer, key)?;
+    for n in 1u32..=4 {
+        let key = code_key(&parts(n), &builder());
+        let pointer = CodeKey(ContentId::of("concurrent code pointer", &n.to_le_bytes()));
+        seed_codes.put(CodeClass::Program, key, &entry(n))?;
+        seed_codes.point(CodeClass::Program, pointer, key)?;
+        seed_codes.commit_and_pin(key)?;
+    }
     drop(seed_codes);
-    seed.commit()?;
+    finish(&seed)?;
+    drop(seed);
 
     let reader = process(sim.clone_shared(), 2)?;
     let mut codes = HomeCodeStore::new(&reader);
-    assert_eq!(codes.pointed(pointer)?, Some(key));
-    assert_eq!(codes.get(key)?, Some(bytes.as_slice()));
+    for n in 1u32..=4 {
+        let key = code_key(&parts(n), &builder());
+        let pointer = CodeKey(ContentId::of("concurrent code pointer", &n.to_le_bytes()));
+        assert_eq!(codes.pointed(pointer)?, Some(key));
+        assert_eq!(codes.get(key)?, Some(entry(n).as_slice()));
+    }
     assert!(!reader.needs_commit());
 
     let writer = process(sim.clone_shared(), 3)?;
     let other = CasKey(ContentId::of("concurrent code-store flip", b"other"));
     writer.put(&other, Namespace::LOCAL, ReservedTag::Drive.tag(), b"other")?;
     writer.commit()?;
+    drop(writer);
+    sim.advance(
+        std::time::Duration::from_nanos(blaze_cas::plain::LEASE_NS.max(blaze_cas::plain::GRACE_NS))
+            + std::time::Duration::from_secs(60),
+    );
     let gc = process(sim.clone_shared(), 5)?;
     gc.compact_foreground(32)?;
     assert_ne!(reader.generation(), reader.head_generation_on_disk()?);
+    let swept = process(sim.clone_shared(), 6)?;
+    let missing = (1u32..=4)
+        .filter(|&n| swept.get(&CasKey(code_key(&parts(n), &builder()).0)).unwrap().is_none())
+        .count();
+    assert!(missing >= 2, "GC must sweep multiple pinned segments, not just flip the manifest");
+    drop(swept);
 
     codes.ensure_persisted()?;
+    for n in 1u32..=4 {
+        assert_eq!(
+            reader.get(&CasKey(code_key(&parts(n), &builder()).0))?.map(|record| record.bytes),
+            Some(entry(n).as_slice()),
+            "adopted manifest must contain every pinned entry before the closing root"
+        );
+    }
     let reached = codes.reached();
     drop(codes);
     let index = reader.index(&reached)?;
     reader.root_through("program.concurrent", &[index], blaze_cas::plain::ROOT_LIFE_NS)?;
     reader.commit()?;
     let verify = process(sim.clone_shared(), 4)?;
-    assert_eq!(verify.get(&CasKey(key.0))?.map(|record| record.bytes), Some(bytes.as_slice()));
-    assert_eq!(HomeCodeStore::new(&verify).pointed(pointer)?, Some(key));
+    let verify_codes = HomeCodeStore::new(&verify);
+    for n in 1u32..=4 {
+        let key = code_key(&parts(n), &builder());
+        let pointer = CodeKey(ContentId::of("concurrent code pointer", &n.to_le_bytes()));
+        assert_eq!(
+            verify.get(&CasKey(key.0))?.map(|record| record.bytes),
+            Some(entry(n).as_slice())
+        );
+        assert_eq!(verify_codes.pointed(pointer)?, Some(key));
+    }
     assert!(verify.has_root("program.concurrent"));
     Ok(())
 }
