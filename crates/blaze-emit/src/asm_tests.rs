@@ -12,7 +12,7 @@ use blaze_lir::{
 
 use crate::test_support::{must_err_msg, must_ok, must_ok_msg};
 use crate::{
-    EmitError, Isa,
+    EmitError,
     asm::{Assembler, Dialect},
     tests::{ISA, emitted_for, one},
 };
