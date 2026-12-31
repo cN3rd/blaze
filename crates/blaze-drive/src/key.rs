@@ -10,7 +10,7 @@
 use blaze_ids::Hasher;
 use blaze_ids::id::ContentId;
 
-use crate::condition::{Condition, Space};
+use crate::condition::Condition;
 
 /// The kinds of task, in the order the queue runs them: a file's outline before the scopes it
 /// declares, scopes before signatures, signatures before bodies, bodies before code, code
@@ -192,17 +192,6 @@ impl Kind {
         Kind::from_wire_byte(byte)
     }
 
-    /// Whether a batch of this kind is one home's ready tasks, whole, rather than sized by time:
-    /// a runner sets up once per home and batch (a body check builds its file's front-end
-    /// reader once for all the file's bodies), so a batch cut by the per-task mean (which
-    /// includes that setup) would pay the setup once a task.
-    pub const fn batches_by_home(self) -> bool {
-        // A `Signature` (D114) is a part of its file's `FileItems` record and runs in that
-        // file's body job, beside its bodies. A `Lint` unit runs in its file's lint job: the
-        // file read and outlined once for all its asked units.
-        matches!(self, Kind::BodyCheck | Kind::Signature | Kind::Lint)
-    }
-
     /// Its index in [`Kind::ALL`].
     pub fn index(self) -> usize {
         usize::from(self.wire_byte()) - 1
@@ -307,13 +296,6 @@ impl Name {
     /// is `unit_graph_task::source` (the lock, the layout's reads, the target, the ask).
     pub fn unit_graph() -> Name {
         Name { kind: Kind::UnitGraph, subject: ContentId::of(UNITS_DOMAIN, b"unit graph") }
-    }
-
-    /// Whether the name's subject is its source too, known from the name alone: a `Fetch`
-    /// name's subject is its unit's record key (fetch_task.rs). A need of one is located by it.
-    /// A `Native`'s subject is its program, its only text: what it links is its read list.
-    pub fn located_by_subject(self) -> bool {
-        matches!(self.kind, Kind::Fetch | Kind::Owners | Kind::Native)
     }
 
     /// The program the command runs, as its native image's name: the root crate's key, the
@@ -463,7 +445,6 @@ pub fn facts_digest(facts: &[(Name, ContentId)]) -> ContentId {
 }
 
 const CONDITION_DOMAIN: &str = "blaze-drive condition name 1";
-const SPACE_DOMAIN: &str = "blaze-drive space 1";
 
 /// The `Owners` name of the file `file` (a `FileItems` name): what a body asks, with its file as
 /// the want's home, to learn which crates own it. Its subject is the file's.
@@ -484,25 +465,6 @@ pub fn at_condition(base: Name, condition: &Condition) -> Name {
         h.update(&var.to_le_bytes()).update(&value.to_le_bytes());
     }
     Name { kind: base.kind, subject: h.finish() }
-}
-
-/// The name a split record reads the request's space under: a split's forks are the values
-/// the space allows, so it is read-addressed by the space's digest ([`space_digest`]).
-pub fn space_name() -> Name {
-    Name { kind: Kind::Units, subject: ContentId::of(SPACE_DOMAIN, b"space") }
-}
-
-/// What a read of [`space_name`] sees: every variable's value count and every implication.
-pub fn space_digest(space: &Space<'_>) -> ContentId {
-    let mut h = Hasher::new(SPACE_DOMAIN);
-    h.update(&count_bytes(space.values.len()));
-    for count in space.values {
-        h.update(&count.to_le_bytes());
-    }
-    for (a, b) in space.implications {
-        h.update(&a.to_le_bytes()).update(&b.to_le_bytes());
-    }
-    h.finish()
 }
 
 /// A `FileItems` source: the file's bytes (their content id) and the edition it is read in.
@@ -548,32 +510,6 @@ pub fn owned_key(task: Key, graph: ContentId, owners: Name, owners_out: ContentI
     value_key(task, &[(Name::unit_graph(), graph), (owners, owners_out)])
 }
 
-/// [`value_key`] of a record that also read cells (cells.rs): the whole reads, then each cell
-/// read in (name, cell) order with what it saw. With no cell read it is [`value_key`] itself.
-pub fn value_key_with_cells(
-    key: Key,
-    reads: &[(Name, ContentId)],
-    cells: &[crate::cells::CellRead],
-) -> Key {
-    if cells.is_empty() {
-        return value_key(key, reads);
-    }
-    let mut h = Hasher::new(VALUE_DOMAIN);
-    h.id(&key.0);
-    for (name, saw) in reads {
-        h.update(&[name.kind.wire_byte()]).id(&name.subject).id(saw);
-    }
-    // A tag no kind byte is, so a cell read never hashes as a whole read.
-    h.update(&[0xCE]);
-    for read in cells {
-        h.update(&[read.name.kind.wire_byte()])
-            .id(&read.name.subject)
-            .update(&read.cell.0)
-            .id(&read.saw);
-    }
-    Key(h.finish())
-}
-
 /// The digest a read of a name with no record saw: an absence is a read too.
 pub const ABSENT: ContentId = ContentId([0; 32]);
 
@@ -591,9 +527,8 @@ pub fn digest(domain: &'static str, bytes: &[u8]) -> ContentId {
 mod tests {
     use super::{
         ContentId, FACTS_DOMAIN, Key, Kind, Name, TASK_DOMAIN, Tool, VALUE_DOMAIN, facts_digest,
-        task_key, value_key, value_key_with_cells,
+        task_key, value_key,
     };
-    use crate::cells::{Cell, CellRead};
 
     #[test]
     fn cache_keys_match_their_wire_preimages() {
@@ -608,33 +543,16 @@ mod tests {
         assert_eq!(key, Key(ContentId::of(TASK_DOMAIN, &task)));
 
         let reads = [(name, source)];
-        let mut value = [0u8; 179];
+        let mut value = [0u8; 97];
         value[..32].copy_from_slice(&key.0.0);
         value[32..97].copy_from_slice(&task[32..]);
         let whole = Key(ContentId::of(VALUE_DOMAIN, &value[..97]));
         assert_eq!(value_key(key, &reads), whole);
-        assert_eq!(value_key_with_cells(key, &reads, &[]), whole);
 
         let mut facts = [0u8; 73];
         facts[..8].copy_from_slice(&1u64.to_le_bytes());
         facts[8..].copy_from_slice(&task[32..]);
         assert_eq!(facts_digest(&reads), ContentId::of(FACTS_DOMAIN, &facts));
-
-        let cell = CellRead {
-            name: Name::new(Kind::ImplBucket, ContentId([4; 32])),
-            cell: Cell([5; 16]),
-            saw: ContentId([6; 32]),
-        };
-        assert_eq!(Kind::from_wire_byte(0xCE), None);
-        value[97] = 0xCE;
-        value[98] = 9; // ImplBucket
-        value[99..131].copy_from_slice(&cell.name.subject.0);
-        value[131..147].copy_from_slice(&cell.cell.0);
-        value[147..].copy_from_slice(&cell.saw.0);
-        assert_eq!(
-            value_key_with_cells(key, &reads, &[cell]),
-            Key(ContentId::of(VALUE_DOMAIN, &value))
-        );
     }
 
     #[test]
