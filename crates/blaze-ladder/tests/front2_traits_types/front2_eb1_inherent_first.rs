@@ -95,6 +95,22 @@ fn without_deref<'a>(value: &'a (dyn OtherInspector + 'static)) -> Option<&'a Co
 }
 
 #[test]
+fn dyn_any_uses_object_candidate_over_blanket_impl() {
+    const SOURCE: &str = r#"
+trait Any: 'static {}
+impl<T: 'static + ?Sized> Any for T {}
+fn needs_any<T: Any + ?Sized>(_: &T) {}
+fn dyn_any(x: &dyn Any) { needs_any(x); }
+trait Super {}
+trait Sub: Super {}
+impl<T: ?Sized> Super for T {}
+fn needs_super<T: Super + ?Sized>(_: &T) {}
+fn dyn_super(x: &dyn Sub) { needs_super(x); }
+"#;
+    check(SOURCE, &[("dyn_any", &[]), ("dyn_super", &[])]);
+}
+
+#[test]
 fn inherent_const_precedes_a_blanket_trait_const() {
     // Alloy's wrapper forwards an extra derive as a path after LowerHex. The
     // formatting assertion needs the generated impl; its integer blanket cannot apply.

@@ -625,9 +625,13 @@ pub fn merge(
         cands,
         specializes,
     )?;
-    // An object candidate with no inference constraints does not establish
-    // that its vtable and a competing impl agree on associated items.
-    // Keep both for the ordinary non-marker ambiguity check below.
+    // rustc's unsound_prefer_builtin_dyn_impl: preserve the object vtable over a
+    // blanket impl only when the object answer imposes no inference constraints.
+    if cands.iter().any(|c| {
+        c.cand.source == Source::Builtin(BuiltinSource::Object) && m.no_constraints(c.resp)
+    }) {
+        cands.retain(|c| !matches!(c.cand.source, Source::Impl(_)));
+    }
     if cands.iter().all(|c| c.cand.source == Source::ParamEnv { global: true }) {
         return Ok(Some(merge_or_bail(m, cands, Via::ParamEnv)?));
     }
@@ -658,7 +662,7 @@ fn direct_match_walks_shared_alias_pairs_once() -> Result<(), Stop> {
 
 #[cfg(test)]
 #[test]
-fn object_candidate_cannot_hide_a_competing_impl() -> Result<(), Stop> {
+fn object_candidate_preferred_over_blanket_impl() -> Result<(), Stop> {
     let mut resps = crate::canon::Responses::new();
     let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
     let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
@@ -669,6 +673,29 @@ fn object_candidate_cannot_hide_a_competing_impl() -> Result<(), Stop> {
             resp,
         });
     }
+    let Some((answer, via)) =
+        merge(&mut m, TypingMode::Analysis, &State::NEW, &mut rows, &mut |_, _| Ok(false))?
+    else {
+        panic!("expected a merged answer");
+    };
+    assert_eq!(m.certainty(answer), Certainty::Yes);
+    assert_eq!(via, Via::Misc);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn competing_impls_remain_ambiguous() -> Result<(), Stop> {
+    let mut resps = crate::canon::Responses::new();
+    let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
+    let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
+    let mut rows = [Def(1), Def(2)]
+        .into_iter()
+        .map(|def| Done {
+            cand: Cand::new(Source::Impl(def), crate::assembly::Rule::Certain(Certainty::Yes)),
+            resp,
+        })
+        .collect();
     let Some((answer, via)) =
         merge(&mut m, TypingMode::Analysis, &State::NEW, &mut rows, &mut |_, _| Ok(false))?
     else {
