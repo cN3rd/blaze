@@ -43,6 +43,7 @@
 //! that [`blaze_format::Writer`] returns.
 
 #![cfg_attr(not(test), no_std)]
+#![deny(unsafe_code)]
 // #![deny(blaze::std_use)]
 extern crate alloc;
 
@@ -61,31 +62,43 @@ impl<R: 'static, const N: usize> RecordOffsets<R, N> {
 pub mod builtin_attrs;
 mod column;
 mod crate_graph;
+#[allow(unsafe_code)]
 mod crate_root;
 mod dir_modules;
 mod error;
+#[allow(unsafe_code)]
 mod file_items;
+#[allow(unsafe_code)]
 mod impl_index;
+#[allow(unsafe_code)]
 mod impl_row;
 pub mod impls;
 mod items;
 mod key_index;
+#[allow(unsafe_code)]
 mod kind;
 pub mod lang_features;
 mod lang_items;
 mod locals;
+#[allow(unsafe_code)]
 mod macro_def;
+#[allow(unsafe_code)]
 mod module_decls;
 mod module_links;
+#[allow(unsafe_code)]
 mod module_scope;
 mod names;
+#[allow(unsafe_code)]
 mod path;
+#[allow(unsafe_code)]
 mod proof;
 mod scratch;
+#[allow(unsafe_code)]
 mod shape;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod through;
+#[allow(unsafe_code)]
 mod through_scratch;
 pub mod tool_attrs;
 
@@ -157,4 +170,5 @@ pub use crate::through::{
 pub use crate::through_scratch::{ThroughScratch, through_in};
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests;
