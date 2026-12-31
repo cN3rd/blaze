@@ -282,14 +282,12 @@ fn unify_matches_robinson() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SnapPlant {
     Clean,
-    ForgetIntUndo,
 }
 
 fn snapshots(tape: &Tape, p: SnapPlant) -> Result<(), Broke> {
     let mut cx = TyCx::new();
     cx.vars.plant = match p {
         SnapPlant::Clean => Plant::Clean,
-        SnapPlant::ForgetIntUndo => Plant::ForgetIntUndo,
     };
     let n = 1 + tape.index(5, "vars");
     let mut vars = ArrayVec::<Ty, 5>::new();

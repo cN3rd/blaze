@@ -107,7 +107,6 @@ pub struct VarId {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Plant {
     Clean,
-    ForgetIntUndo,
     /// The binding log misses the int table's bindings.
     ForgetIntBinding,
 }
@@ -148,10 +147,6 @@ impl Vars {
     #[inline(always)]
     fn note(&mut self, table: Table, op: u8, at: u32, was: u32) {
         if self.open.is_empty() {
-            return;
-        }
-        #[cfg(test)]
-        if self.plant == Plant::ForgetIntUndo && table == Table::Int {
             return;
         }
         {
