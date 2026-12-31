@@ -129,7 +129,8 @@ impl<T> Column<T> {
     fn new(capacity: usize) -> Result<Self, AllocFailure> {
         let mut slots = Vec::new();
         slots.try_reserve_exact(capacity)?;
-        // `MaybeUninit<T>` has no validity requirement; no element is read until published.
+        // SAFETY: `MaybeUninit<T>` has no validity requirement; reserved slots are
+        // initialized before publication and only the published prefix is dropped.
         unsafe { slots.set_len(capacity) };
         Ok(Self { slots, len: AtomicU32::new(0) })
     }
@@ -140,7 +141,8 @@ impl<T> Column<T> {
 
     fn as_slice(&self) -> &[T] {
         let len = self.len() as usize;
-        // All slots below len have been initialized before the release publication.
+        // SAFETY: all slots below the acquire-loaded length were initialized before
+        // release publication, and the fixed-capacity allocation is never moved.
         unsafe { core::slice::from_raw_parts(self.slots.as_ptr().cast::<T>(), len) }
     }
 
@@ -166,7 +168,8 @@ impl<T> Column<T> {
         }
         impl<T> Drop for Pending<T> {
             fn drop(&mut self) {
-                // If construction panics, only the unpublished initialized prefix is dropped.
+                // SAFETY: `first` points into the fixed allocation; each slot in the
+                // initialized prefix was written exactly once before the counter advanced.
                 unsafe {
                     for i in 0..self.initialized {
                         self.first.add(i).drop_in_place();
@@ -175,12 +178,15 @@ impl<T> Column<T> {
             }
         }
         let mut pending = Pending {
-            // Every slot is interior-mutable; the allocation is fixed for the column's life.
+            // SAFETY: `start <= slots.len()` above, including the one-past-end
+            // position for zero additions. The allocation stays fixed while this lives.
             first: UnsafeCell::raw_get(unsafe { self.slots.as_ptr().add(start) }).cast::<T>(),
             initialized: 0,
         };
         for i in 0..count {
             let value = make(i);
+            // SAFETY: the caller holds the writer lock; `i < count` fits in
+            // the checked reserved range and this slot has not been initialized.
             unsafe { pending.first.add(i).write(value) };
             pending.initialized += 1;
         }
@@ -193,7 +199,8 @@ impl<T> Column<T> {
 impl<T> Drop for Column<T> {
     fn drop(&mut self) {
         for slot in &mut self.slots[..*self.len.get_mut() as usize] {
-            // Published slots contain initialized T; uninitialized tail is never dropped.
+            // SAFETY: the published prefix contains initialized T, while the
+            // unpublished tail is never read or dropped.
             unsafe { slot.get_mut().assume_init_drop() };
         }
     }
@@ -302,7 +309,8 @@ impl Arena {
         }
         let mut next = parts.iter().copied();
         let mut rest = next.next().unwrap_or(&[]);
-        // The writer lock is held; publish the whole record at once, even across parts.
+        // SAFETY: the writer lock is held; publish the whole record at once,
+        // even across parts.
         let appended = unsafe {
             self.blocks.try_extend_with(need, |_| {
                 if let Some((block, tail)) = crate::split_prefix::<16>(rest) {
@@ -347,7 +355,8 @@ impl Arena {
         let need = crate::ceil_ratio(len, 16).max(1);
         let start = block as usize;
         let blocks = seen.get(start..start.checked_add(need)?)?;
-        // A Block16 has exactly sixteen bytes and sixteen-byte alignment, without padding.
+        // SAFETY: Block16 contains exactly sixteen initialized bytes without
+        // padding; the selected slice is within the fixed arena allocation.
         let bytes =
             unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast::<u8>(), blocks.len() * 16) };
         bytes.get(..len)
@@ -384,7 +393,7 @@ impl Arena {
         // Reserve the run slot before appending entries. If their commit fails, this slot
         // stays invisible to readers and can be reused by the next snapshot take.
         if self.runs.len() == published {
-            // The writer lock is held for both the run and its entries.
+            // SAFETY: the writer lock is held for both the run and its entries.
             let reserved = unsafe {
                 self.runs
                     .try_extend_with(1, |_| RunAt { start: self.entries(), len: AtomicU32::new(0) })
@@ -400,7 +409,7 @@ impl Arena {
             wanted: 1,
             why: None,
         })?;
-        // The writer lock is still held.
+        // SAFETY: the writer lock is still held while appending the checked count.
         let appended = unsafe { self.entries.try_extend_with(count, |i| sorted[i]) };
         let start = appended.ok_or(LentError::ArenaReserve {
             what: "record entries past those reserved",

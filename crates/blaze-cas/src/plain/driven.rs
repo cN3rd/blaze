@@ -2307,8 +2307,9 @@ pub fn lower_this_thread() -> Result<(), StoreError> {
                 errno: errno.raw_os_error(),
             });
         }
-        // rustix does not expose ioprio_set. IOPRIO_WHO_PROCESS=1 with who=0
-        // targets this thread, and class IDLE=3 occupies the high three bits.
+        // SAFETY: rustix does not expose ioprio_set. IOPRIO_WHO_PROCESS=1
+        // with who=0 targets this thread, and class IDLE=3 occupies the
+        // high three bits; the call passes no pointer into Rust memory.
         let result = unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13) };
         if result < 0 {
             return Err(StoreError::Os {

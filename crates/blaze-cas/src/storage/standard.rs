@@ -273,6 +273,8 @@ impl Storage for StdStorage {
         {
             use std::os::fd::AsRawFd;
             const F_BARRIERFSYNC: i32 = 85;
+            // SAFETY: `file` is open for the duration of this call, and
+            // F_BARRIERFSYNC takes no additional pointer argument.
             let result = unsafe { libc::fcntl(file.as_raw_fd(), F_BARRIERFSYNC) };
             if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
         }
@@ -466,6 +468,8 @@ impl Storage for StdStorage {
             use std::ffi::CStr;
             let mut bytes = [0u8; 64];
             let mut len = bytes.len();
+            // SAFETY: the key is NUL-terminated and the live stack buffer has
+            // `len` writable bytes; sysctlbyname updates `len` before return.
             let result = unsafe {
                 libc::sysctlbyname(
                     c"kern.bootsessionuuid".as_ptr(),
