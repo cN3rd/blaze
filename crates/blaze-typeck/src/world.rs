@@ -529,10 +529,6 @@ pub struct FnSig<'w> {
 }
 
 impl FnSig<'_> {
-    pub fn has_using_cap(&self, cap: UsingCap) -> bool {
-        self.using_params.iter().any(|param| param.cap() == cap)
-    }
-
     pub fn tracks_caller(&self) -> bool {
         self.caller_location_param().is_some()
     }

@@ -440,30 +440,6 @@ impl Fx {
         self.legacy.iter().find(|(k, _)| *k == f).map(|(_, at)| at.as_slice()).unwrap_or_default()
     }
 
-    /// Declares default constant keys for ADT `adt`'s fields (`World::field_defaults`).
-    pub fn set_field_defaults(&mut self, adt: ItemKey, defaults: &[Option<ItemKey>]) {
-        self.field_defaults.insert(adt, defaults.to_vec());
-    }
-
-    /// Declares partial-borrow parameter views on `f` (`&self.{a, mut b}`, `&T.{...}`).
-    pub fn set_param_views(&mut self, f: ItemKey, views: &[(u16, blaze_ty::view_ty::FieldView)]) {
-        self.param_views.retain(|(k, _)| *k != f);
-        self.param_views.push((f, views.to_vec()));
-    }
-
-    /// Declares a single parameter partial-borrow field view by field index slices.
-    pub fn set_param_field_view(
-        &mut self,
-        f: ItemKey,
-        param_idx: u16,
-        readable: &[u16],
-        writable: &[u16],
-    ) {
-        use blaze_ty::view_ty::{FieldSet, FieldView};
-        let view = FieldView::new(FieldSet::from_fields(readable), FieldSet::from_fields(writable));
-        self.set_param_views(f, &[(param_idx, view)]);
-    }
-
     fn param_views_of(&self, f: ItemKey) -> &[(u16, blaze_ty::view_ty::FieldView)] {
         self.param_views.iter().find(|(k, _)| *k == f).map_or(&[], |(_, v)| v.as_slice())
     }
@@ -1114,15 +1090,6 @@ impl Fx {
         }
     }
 
-    /// Sets a default type on associated type `assoc_name` of `trait_`.
-    pub fn set_assoc_default(&mut self, trait_: ItemKey, assoc_name: &str, default: PTy) {
-        let name = Name::of(assoc_name);
-        let Some(t) = self.traits.iter_mut().find(|t| t.key == trait_) else { return };
-        if let Some(a) = t.assoc.iter_mut().find(|a| a.name == name) {
-            a.default = Some(default);
-        }
-    }
-
     /// The item declared as `name` (the first one).
     pub fn key_of(&self, name: &str) -> ItemKey {
         let Some(&(key, _)) = self.names.iter().find(|(_, n)| n == name) else {
@@ -1173,10 +1140,6 @@ impl Fx {
         });
         self.paths.push((Vec::from([Name::of(name)]), Def::Fn(key)));
         key
-    }
-
-    pub fn set_fn_mode(&mut self, key: ItemKey, mode: crate::FnMode) {
-        self.fn_row_mut(key).fn_mode = mode;
     }
 
     fn implied_sized(&mut self, from: u32, to: u32, clauses: &mut Vec<PClause>) {
@@ -1406,10 +1369,6 @@ impl Fx {
     /// An explicitly empty slice declares `using {}`. Omitting this setter leaves it implicit.
     pub fn set_using_params(&mut self, item: ItemKey, params: &[crate::world::UsingParam]) {
         self.fn_using.insert(item, params.to_vec());
-    }
-
-    pub fn set_return_region(&mut self, item: ItemKey, name: &str) {
-        self.fn_return_region.push((item, Name::of(name)));
     }
 
     fn return_region_of(&self, item: ItemKey) -> Option<Name> {

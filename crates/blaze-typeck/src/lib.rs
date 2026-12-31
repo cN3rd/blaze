@@ -269,22 +269,6 @@ pub fn check<'a, W: World, C: TypeCtx>(
     check_with(body, world, ty, hints, Plant::None)
 }
 
-/// Like [`check`], with anonymous constants awaiting resolution of their callee.
-/// For an inference slot in a const position, pass the body's type-list index
-/// and the declared type in the world's const parameter table. Returning a key
-/// suspends this check until the caller replaces the slot with its typed value.
-pub fn check_with_const_args<'a, W: World, C: TypeCtx>(
-    body: &BodyView<'_>,
-    world: &W,
-    ty: &mut C,
-    hints: &Needs,
-    deferred: &dyn Fn(u32, PTy) -> Option<ItemKey>,
-) -> Result<Outcome<'a>, CheckError> {
-    let mut reads = Reads::new_in(world);
-    reads.deferred_const = Some(deferred);
-    run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap).map(|(o, _)| o)
-}
-
 /// `check` with a planted bug for the read-list control; `Plant::None` outside tests.
 pub(crate) fn check_with<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
@@ -433,13 +417,6 @@ impl CallArgBinding {
     }
 }
 
-/// Label edits and the binding plans used by view inference.
-pub struct NamedArgsReport {
-    pub fixes: CapVec<NamedArgFix>,
-    /// Sorted by call ID. Pass the entire slice to `infer_private_method_view_with_bindings`.
-    pub bindings: CapVec<CallArgBinding>,
-}
-
 /// Companion output for a single body. Release it with `drop_with(alloc)`.
 pub struct CheckExtrasReport {
     pub named_fixes: CapVec<NamedArgFix>,
@@ -503,21 +480,6 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
         return Ok((outcome, CheckExtrasReport::new()));
     }
     Ok((outcome, report))
-}
-
-/// Supply source labels by argument expression, in any order. Each expression can
-/// occur once. Release the returned edits and bindings with `drop_with(alloc)`.
-pub fn check_with_named_args<'a, W: World, C: TypeCtx>(
-    body: &BodyView<'_>,
-    world: &W,
-    ty: &mut C,
-    hints: &Needs,
-    specs: &[CallArgSpec],
-) -> Result<(Outcome<'a>, NamedArgsReport), CheckError> {
-    let extras =
-        CheckExtras { named_specs: Some(specs), collect_named: true, ..CheckExtras::default() };
-    let (outcome, report) = check_with_extras(body, world, ty, hints, extras)?;
-    Ok((outcome, NamedArgsReport { fixes: report.named_fixes, bindings: report.bindings }))
 }
 
 fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(

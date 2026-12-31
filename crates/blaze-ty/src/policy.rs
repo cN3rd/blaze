@@ -18,9 +18,6 @@
 //!   texture sampling) and propagates up the call graph.
 //! - **Effect subtyping**: `e1 ⊆ e2` lets a pure `fn() / {}` coerce to `fn() / {suspend}`
 //!   and rejects a suspending callback where `/ {}` is required.
-//! - **Tail-resumptive specialization**: [`LoweringMode`] elides coroutine state-machine overhead
-//!   (`PlainFn`) whenever an instantiated effect set omits `SUSPEND`, lowering to
-//!   `MachineCoroutine` only when `SUSPEND` is present.
 
 use core::fmt;
 
@@ -93,11 +90,6 @@ impl EffectSet {
     /// Host-only effects forbidden inside `device` execution (`alloc | block | suspend | fs | net`).
     pub const DEVICE_FORBIDDEN: EffectSet =
         EffectSet(Self::ALLOC.0 | Self::BLOCK.0 | Self::SUSPEND.0 | Self::FS.0 | Self::NET.0);
-    /// Host-domain effects permitted on a GPU/compute device in strict no-panic mode (`/ {}`).
-    pub const DEVICE_STRICT: EffectSet = EffectSet::PURE;
-    /// Host-domain effects permitted on a GPU/compute device in trap-on-panic mode
-    /// (`/ {panic}`).
-    pub const DEVICE_TRAPPING: EffectSet = EffectSet::PANIC;
     /// All 10 effect bits (`0x03ff`), spanning both host effects ([`Self::HOST_ALL`]) and GPU
     /// device effects (`DEVICE | CONVERGENT`).
     ///
@@ -328,82 +320,9 @@ impl CallableCapture {
     }
 }
 
-/// Monomorphization lowering strategy chosen from an instantiated effect set.
-///
-/// Higher-order functions whose instantiated effect set omits [`EffectSet::SUSPEND`] compile to a
-/// plain direct function (`PlainFn`) with zero coroutine state-enum overhead; only instantiations
-/// carrying `SUSPEND` lower to a resumable `blaze-machine` coroutine.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum LoweringMode {
-    /// Direct non-suspending function: zero coroutine state-machine overhead.
-    PlainFn,
-    /// Resumable coroutine lowered through `blaze-machine` because execution may `suspend`.
-    MachineCoroutine,
-}
-
-impl LoweringMode {
-    /// Selects [`LoweringMode::PlainFn`] when `!set.contains(EffectSet::SUSPEND)` and
-    /// [`LoweringMode::MachineCoroutine`] when `set.contains(EffectSet::SUSPEND)`.
-    #[inline]
-    pub const fn for_effects(set: EffectSet) -> Self {
-        if set.contains(EffectSet::SUSPEND) { Self::MachineCoroutine } else { Self::PlainFn }
-    }
-}
-
-/// Errors produced by effect-polymorphic call specialization, multi-variable row unions, and
-/// `dyn Fn` object-safety checking.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EffectPolyError {
-    /// Instantiated call or callback requires effects outside the caller's allowed `/` set.
-    EffectExceedsAllowed { required: EffectSet, allowed: EffectSet },
-    /// Suspending callbacks (`/ {suspend}`) cannot be erased behind unboxed `dyn Fn`; they
-    /// must be statically monomorphized so `blaze-machine` can build their state machine.
-    SuspendBehindDyn { callback_effects: EffectSet },
-}
-
-impl fmt::Display for EffectPolyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            EffectPolyError::EffectExceedsAllowed { required, allowed } => {
-                write!(f, "effect row {required} exceeds caller allowance {allowed}")
-            }
-            EffectPolyError::SuspendBehindDyn { callback_effects } => {
-                write!(
-                    f,
-                    "cannot coerce suspending callback '{callback_effects}' to `dyn Fn`: `suspend` requires static monomorphization"
-                )
-            }
-        }
-    }
-}
-
-/// Object-safety and effect-subtyping check for coercing a closure or function with `callback`
-/// effects into a `dyn Fn(...) / {allowed}` trait object.
-///
-/// Suspending callbacks (`EffectSet::SUSPEND`) cannot be erased behind unboxed `dyn Fn` because
-/// coroutine lowering requires static monomorphization; they are refused with
-/// [`EffectPolyError::SuspendBehindDyn`]. Non-suspending callbacks must satisfy
-/// `callback ⊆ allowed`.
-pub const fn check_dyn_fn_effects(
-    callback: EffectSet,
-    allowed: EffectSet,
-) -> Result<(), EffectPolyError> {
-    if callback.contains(EffectSet::SUSPEND) {
-        return Err(EffectPolyError::SuspendBehindDyn { callback_effects: callback });
-    }
-    if !callback.is_subset_of(allowed) {
-        return Err(EffectPolyError::EffectExceedsAllowed { required: callback, allowed });
-    }
-    Ok(())
-}
-
 /// Errors produced by exact effect checking and function-pointer / `dyn Fn` effect subtyping.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EffectError {
-    /// Body or callee performs effects missing from the declared `/` list.
-    UndeclaredEffects { missing: EffectSet },
-    /// Declared `/` list names effects the body is proved not to perform (stale mark).
-    UnfulfilledEffects { extra: EffectSet },
     /// Coercing a `fn(...)` pointer or `dyn Fn` would drop required effect guarantees.
     FnPtrEffectMismatch { expected: EffectSet, found: EffectSet },
     /// Function pointer ABI, safety, or C-variadic flag disagrees.
@@ -413,12 +332,6 @@ pub enum EffectError {
 impl fmt::Display for EffectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            EffectError::UndeclaredEffects { missing } => {
-                write!(f, "add {missing} or handle the undeclared effects")
-            }
-            EffectError::UnfulfilledEffects { extra } => {
-                write!(f, "remove {extra} from the declared effects")
-            }
             EffectError::FnPtrEffectMismatch { expected, found } => {
                 write!(
                     f,
@@ -430,23 +343,6 @@ impl fmt::Display for EffectError {
             }
         }
     }
-}
-
-/// Enforces Blaze's exact positive-list rule on a function's own `/` declaration:
-/// every actual effect must be declared, and every declared effect must actually occur.
-pub const fn check_exact_effects(
-    declared: EffectSet,
-    actual: EffectSet,
-) -> Result<(), EffectError> {
-    let missing = actual.difference(declared);
-    if !missing.is_pure() {
-        return Err(EffectError::UndeclaredEffects { missing });
-    }
-    let extra = declared.difference(actual);
-    if !extra.is_pure() {
-        return Err(EffectError::UnfulfilledEffects { extra });
-    }
-    Ok(())
 }
 
 /// Checks whether a function pointer with header `src` can coerce to a function pointer with header
@@ -471,7 +367,7 @@ pub const fn fn_ptr_coerces(src: FnHeader, dst: FnHeader) -> Result<(), EffectEr
 #[cfg(test)]
 mod tests {
 
-    use super::{EffectError, EffectSet, FnHeader, check_exact_effects, fn_ptr_coerces};
+    use super::{EffectError, EffectSet, FnHeader, fn_ptr_coerces};
     use crate::cx::TyCx;
     use crate::ids::{Ty, UintTy};
     use crate::print::{DefaultNames, Out, print};
@@ -564,17 +460,6 @@ mod tests {
                 expected: EffectSet::ALLOC,
                 found: EffectSet::HOST_ALL
             })
-        );
-
-        // Exact positive-list checking: under-declaring and stale over-declaring both fail.
-        assert!(check_exact_effects(EffectSet::ALLOC, EffectSet::ALLOC).is_ok());
-        assert_eq!(
-            check_exact_effects(EffectSet::PURE, EffectSet::PANIC),
-            Err(EffectError::UndeclaredEffects { missing: EffectSet::PANIC })
-        );
-        assert_eq!(
-            check_exact_effects(EffectSet::PANIC.union(EffectSet::ALLOC), EffectSet::ALLOC),
-            Err(EffectError::UnfulfilledEffects { extra: EffectSet::PANIC })
         );
     }
 

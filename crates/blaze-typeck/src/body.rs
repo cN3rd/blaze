@@ -940,12 +940,6 @@ impl<'b> BodyView<'b> {
         self.unsafe_blocks.binary_search(&e).is_ok()
     }
 
-    /// Whether statement `s` was written `region [mut] r = expr;`.
-    #[inline]
-    pub fn is_region_stmt(&self, s: StmtId) -> bool {
-        self.region_stmts.binary_search(&s).is_ok()
-    }
-
     /// Whether statement `s` is a synthetic `let` introduced by `with name = expr { ... }`.
     #[inline]
     pub fn is_with_stmt(&self, s: StmtId) -> bool {
@@ -956,22 +950,6 @@ impl<'b> BodyView<'b> {
     #[inline]
     pub fn is_with_block(&self, e: ExprId) -> bool {
         self.with_blocks.binary_search(&e).is_ok()
-    }
-
-    /// Explicit `T in r` region tags recorded for pattern `p`.
-    #[inline]
-    pub fn pat_regions_of(&self, p: PatId) -> &'b [(PatId, Name)] {
-        let lo = self.pat_regions.partition_point(|&(x, _)| x < p);
-        let hi = self.pat_regions.partition_point(|&(x, _)| x <= p);
-        self.pat_regions.get(lo..hi).unwrap_or_default()
-    }
-
-    /// Explicit `T in r` region tags recorded for expression `e`.
-    #[inline]
-    pub fn expr_regions_of(&self, e: ExprId) -> &'b [(ExprId, Name)] {
-        let lo = self.expr_regions.partition_point(|&(x, _)| x < e);
-        let hi = self.expr_regions.partition_point(|&(x, _)| x <= e);
-        self.expr_regions.get(lo..hi).unwrap_or_default()
     }
 
     /// The edition the expression `e`'s first word was written in ([`BodyView::expr_editions`]):

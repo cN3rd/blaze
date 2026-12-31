@@ -1166,26 +1166,6 @@ impl<'a> InferCtxIn<'a> {
         self.solver.take_trace()
     }
 
-    /// Interns a canonical finite const value-set pattern type (`base is in CONST_SLICE`) in this
-    /// inference context, mirroring [`crate::portable::PortableTys::pattern_const_set`].
-    pub fn mk_pattern_const_set(
-        &mut self,
-        base: Ty,
-        member_digests: &[u128],
-    ) -> Result<Ty, CheckError> {
-        let (digests, n) = crate::portable::canonical_const_set(member_digests)?;
-        let tag = self.mk(TyView::Never)?;
-        let u128_ty = self.mk(TyView::Uint(crate::ids::UintTy::U128))?;
-        let mut terms = [tag; 1 + crate::portable::MAX_PATTERN_SET_MEMBERS];
-        let terms =
-            terms.get_mut(..=n).ok_or(CheckError::Limit(crate::error::Limit::PatternSetMembers))?;
-        for (slot, digest) in terms.iter_mut().skip(1).zip(digests) {
-            *slot = self.mk(TyView::ConstValue { ty: u128_ty, bits: digest })?;
-        }
-        let list = self.mk_list(terms)?;
-        self.mk(TyView::Pat(base, list))
-    }
-
     fn const_set_parts(
         &mut self,
         pat: Ty,
