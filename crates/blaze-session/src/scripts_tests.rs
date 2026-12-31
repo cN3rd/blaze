@@ -222,7 +222,7 @@ fn scripts_a_native_runs_key_holds_the_sdks_version_not_its_folder() {
         )
         .expect("an SDK")
     };
-    let b118 = "<key>ProductBuildVersion</key><string>26B118</string>";
+    let b118 = "<plist><dict><key>ProductBuildVersion</key><string>26B118</string></dict></plist>";
     let xcode = sdk(
         "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
         r#"{"Version":"27.2"}"#,
@@ -233,12 +233,12 @@ fn scripts_a_native_runs_key_holds_the_sdks_version_not_its_folder() {
     let older = sdk(
         "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
         r#"{"Version":"26.5"}"#,
-        "<key>ProductBuildVersion</key><string>25F70</string>",
+        "<plist><dict><key>ProductBuildVersion</key><string>25F70</string></dict></plist>",
     );
     let beta = sdk(
         "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk",
         r#"{"Version":"27.2"}"#,
-        "<key>ProductBuildVersion</key><string>26B5044k</string>",
+        "<plist><dict><key>ProductBuildVersion</key><string>26B5044k</string></dict></plist>",
     );
     let key = |ran_as: RanAs, sdk: Option<&Sdk<'_>>| {
         parts(
@@ -286,7 +286,7 @@ fn script_sources_change_with_the_darwin_tree_for_the_same_sdk_build() {
 
     let (_, id) = blaze_apple_sdk::identity_of(
         r#"{"Version":"27.2"}"#,
-        "<key>ProductBuildVersion</key><string>26B118</string>",
+        "<plist><dict><key>ProductBuildVersion</key><string>26B118</string></dict></plist>",
     )
     .expect("SDK metadata");
     let keys = [

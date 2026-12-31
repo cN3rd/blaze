@@ -2319,7 +2319,8 @@ mod checkout_tests {
     fn darwin_built_key_tracks_headers_before_task_lookup() {
         let sdk = TempDir::new("darwin");
         let settings = r#"{"Version":"26.5"}"#;
-        let version = "<key>ProductBuildVersion</key><string>25F70</string>";
+        let version =
+            "<plist><dict><key>ProductBuildVersion</key><string>25F70</string></dict></plist>";
         sdk.write(blaze_apple_sdk::SETTINGS, settings.as_bytes());
         sdk.write(blaze_apple_sdk::SYSTEM_VERSION, version.as_bytes());
         let (_, id) = blaze_apple_sdk::identity_of(settings, version).expect("SDK identity");

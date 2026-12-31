@@ -30,10 +30,12 @@
 #![no_std]
 // #![deny(blaze::std_use, blaze::implicit_allocator, blaze::process_static)]
 #![forbid(unsafe_code)]
+extern crate alloc;
 
 #[cfg(test)]
 mod tests;
 
+use alloc::string::String;
 use core::fmt;
 use core::time::Duration;
 
@@ -146,134 +148,18 @@ impl fmt::Display for Build {
     }
 }
 
-/// SDK metadata has shallow containers. Bound parser stack use independently of input size.
-const MAX_DEPTH: usize = 64;
-
-fn take(input: &mut &str, prefix: &str) -> bool {
-    if let Some(rest) = input.strip_prefix(prefix) {
-        *input = rest;
-        return true;
-    }
-    false
-}
-
-fn whitespace(input: &mut &str) {
-    *input = input.trim_start_matches([' ', '\t', '\r', '\n']);
-}
-
-fn xml_space(input: &mut &str) -> Option<()> {
-    whitespace(input);
-    while take(input, "<!--") {
-        let (comment, rest) = input.split_once("-->")?;
-        if comment.contains("--") || comment.ends_with('-') {
-            return None;
-        }
-        *input = rest;
-        whitespace(input);
-    }
-    Some(())
-}
-
-fn xml_text<'a>(input: &mut &'a str, closing: &str) -> Option<&'a str> {
-    let (value, tail) = input.split_once('<')?;
-    *input = tail.strip_prefix(closing)?;
-    Some(value)
-}
-
-/// Consume complete plist values, collecting the build only from the outer dictionary.
-/// SDK keys are literal names. An encoded alias must not hide a second build key.
-fn plist_value(input: &mut &str, depth: usize, build: &mut Option<Build>) -> Option<()> {
-    // Depth counts enclosing containers. A scalar still fits at the limit.
-    if depth == MAX_DEPTH && (input.starts_with("<dict") || input.starts_with("<array")) {
-        return None;
-    }
-    if take(input, "<dict>") {
-        xml_space(input)?;
-        while !take(input, "</dict>") {
-            *input = input.strip_prefix("<key>")?;
-            let key = xml_text(input, "/key>")?;
-            xml_space(input)?;
-            if depth == 0 && key.contains('&') {
-                return None;
-            }
-            if depth == 0 && key == "ProductBuildVersion" {
-                if build.is_some() {
-                    return None;
-                }
-                *input = input.strip_prefix("<string>")?;
-                *build = Some(Build::parse(xml_text(input, "/string>")?)?);
-            } else {
-                plist_value(input, depth + 1, build)?;
-            }
-            xml_space(input)?;
-        }
-    } else if take(input, "<array>") {
-        xml_space(input)?;
-        while !take(input, "</array>") {
-            plist_value(input, depth + 1, build)?;
-            xml_space(input)?;
-        }
-    } else {
-        let (tag, rest) = input.strip_prefix('<')?.split_once('>')?;
-        *input = rest;
-        match tag {
-            "true/" | "false/" | "dict/" | "array/" | "string/" | "data/" => {}
-            "string" | "integer" | "real" | "date" | "data" => {
-                let (_, tail) = input.split_once('<')?;
-                *input = tail.strip_prefix('/')?.strip_prefix(tag)?.strip_prefix('>')?;
-            }
-            _ => return None,
-        }
-    }
-    Some(())
-}
-
-/// Read a single top-level ProductBuildVersion from Apple's XML SystemVersion.plist.
-/// The standalone key/string pair is also an input used by callers.
+/// Read the top-level ProductBuildVersion from Apple's SystemVersion.plist.
 pub fn system_version_build(text: &str) -> Option<Build> {
-    let mut input = text.strip_prefix('\u{feff}').unwrap_or(text);
-    xml_space(&mut input)?;
-    if take(&mut input, "<key>ProductBuildVersion</key>") {
-        xml_space(&mut input)?;
-        input = input.strip_prefix("<string>")?;
-        let build = Build::parse(xml_text(&mut input, "/string>")?)?;
-        xml_space(&mut input)?;
-        return input.is_empty().then_some(build);
-    }
-    if take(&mut input, "<?xml ") {
-        let (declaration, rest) = input.split_once("?>")?;
-        if declaration.contains('<') {
-            return None;
-        }
-        input = rest;
-    }
-    xml_space(&mut input)?;
-    if take(&mut input, "<!DOCTYPE plist ") {
-        let (declaration, rest) = input.split_once('>')?;
-        if declaration.contains(['<', '[']) {
-            return None;
-        }
-        input = rest;
-        xml_space(&mut input)?;
-    }
-    let wrapped = take(&mut input, "<plist>")
-        || take(&mut input, "<plist version=\"1.0\">")
-        || take(&mut input, "<plist version='1.0'>");
-    xml_space(&mut input)?;
-    if !input.starts_with("<dict>") {
+    if !text.trim_end().ends_with("</plist>") {
         return None;
     }
-    let mut build = None;
-    plist_value(&mut input, 0, &mut build)?;
-    xml_space(&mut input)?;
-    if wrapped {
-        input = input.strip_prefix("</plist>")?;
-        xml_space(&mut input)?;
+    #[derive(serde::Deserialize)]
+    struct Metadata {
+        #[serde(rename = "ProductBuildVersion")]
+        build: String,
     }
-    if !input.is_empty() {
-        return None;
-    }
-    build
+    let metadata: Metadata = plist::from_reader_xml(text.as_bytes()).ok()?;
+    Build::parse(&metadata.build)
 }
 
 /// What a key of anything built or run against the SDK holds (rule 21): its version and its
@@ -325,8 +211,7 @@ pub fn identity_of<'t>(
 
 /// The top-level `Version` of an `SDKSettings.json`'s text, as written and as a [`Version`]:
 /// only the outermost object's key counts (a `VersionMap`'s nested `Version` never does).
-/// Accept literal outer keys and an unescaped version. If present, CanonicalName must
-/// be macosx optionally followed by a decimal Apple version. Bound nesting to 64 levels.
+/// If present, CanonicalName must be macosx optionally followed by a decimal Apple version.
 /// Missing, malformed or ambiguous metadata yields `None`.
 pub fn settings_version(text: &str) -> Option<(&str, Version)> {
     let written = settings_field(text)?;
@@ -336,125 +221,21 @@ pub fn settings_version(text: &str) -> Option<(&str, Version)> {
 /// Parse the complete settings object before trusting its identity. SDK field names
 /// are literal ASCII. Reject escaped outer keys rather than overlooking an alias.
 fn settings_field(text: &str) -> Option<&str> {
-    let mut input = text;
-    whitespace(&mut input);
-    input = input.strip_prefix('{')?;
-    let mut version = None;
-    let mut platform = None;
-    loop {
-        whitespace(&mut input);
-        let key = json_string(&mut input)?;
-        if key.contains('\\') {
+    #[derive(serde::Deserialize)]
+    struct Metadata<'a> {
+        #[serde(rename = "Version", borrow)]
+        version: &'a str,
+        #[serde(rename = "CanonicalName", borrow)]
+        canonical_name: Option<&'a str>,
+    }
+    let metadata: Metadata<'_> = serde_json::from_str(text).ok()?;
+    if let Some(name) = metadata.canonical_name {
+        let suffix = name.strip_prefix("macosx")?;
+        if !suffix.is_empty() && (suffix.trim() != suffix || Version::parse(suffix).is_none()) {
             return None;
         }
-        whitespace(&mut input);
-        input = input.strip_prefix(':')?;
-        whitespace(&mut input);
-        match key {
-            "Version" => {
-                if version.replace(json_string(&mut input)?).is_some() {
-                    return None;
-                }
-            }
-            "CanonicalName" => {
-                let suffix = json_string(&mut input)?.strip_prefix("macosx")?;
-                if platform.replace(suffix).is_some() {
-                    return None;
-                }
-                if !suffix.is_empty()
-                    && (suffix.trim() != suffix || Version::parse(suffix).is_none())
-                {
-                    return None;
-                }
-            }
-            _ => json_value(&mut input, 1)?,
-        }
-        whitespace(&mut input);
-        if take(&mut input, "}") {
-            whitespace(&mut input);
-            return if input.is_empty() { version } else { None };
-        }
-        input = input.strip_prefix(',')?;
     }
-}
-
-fn json_string<'a>(input: &mut &'a str) -> Option<&'a str> {
-    let text = input.strip_prefix('"')?;
-    let mut bytes = text.bytes().enumerate();
-    while let Some((i, byte)) = bytes.next() {
-        match byte {
-            b'"' => {
-                let value = text.get(..i)?;
-                *input = text.get(i..)?.strip_prefix('"')?;
-                return Some(value);
-            }
-            b'\\' => match bytes.next()?.1 {
-                b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {}
-                b'u' => {
-                    for _ in 0..4 {
-                        if !bytes.next()?.1.is_ascii_hexdigit() {
-                            return None;
-                        }
-                    }
-                }
-                _ => return None,
-            },
-            0..=31 => return None,
-            _ => {}
-        }
-    }
-    None
-}
-
-fn digits(input: &mut &str) -> Option<()> {
-    let count = input.bytes().take_while(u8::is_ascii_digit).count();
-    *input = input.get(count..)?;
-    (count != 0).then_some(())
-}
-
-fn json_value(input: &mut &str, depth: usize) -> Option<()> {
-    let object = take(input, "{");
-    if object || take(input, "[") {
-        if depth == MAX_DEPTH {
-            return None;
-        }
-        let end = if object { "}" } else { "]" };
-        whitespace(input);
-        if !take(input, end) {
-            loop {
-                if object {
-                    json_string(input)?;
-                    whitespace(input);
-                    *input = input.strip_prefix(':')?;
-                    whitespace(input);
-                }
-                json_value(input, depth + 1)?;
-                whitespace(input);
-                if take(input, end) {
-                    break;
-                }
-                *input = input.strip_prefix(',')?;
-                whitespace(input);
-            }
-        }
-    } else if input.starts_with('"') {
-        json_string(input)?;
-    } else if !take(input, "true") && !take(input, "false") && !take(input, "null") {
-        take(input, "-");
-        if !take(input, "0") {
-            digits(input)?;
-        }
-        if take(input, ".") {
-            digits(input)?;
-        }
-        if take(input, "e") || take(input, "E") {
-            if !take(input, "+") {
-                take(input, "-");
-            }
-            digits(input)?;
-        }
-    }
-    Some(())
+    Some(metadata.version)
 }
 
 /// Where the folder came from.

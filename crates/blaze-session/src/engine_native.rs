@@ -2281,7 +2281,8 @@ mod tests {
         .expect("an SDK")
     }
 
-    const BUILD_26B118: &str = "<key>ProductBuildVersion</key><string>26B118</string>";
+    const BUILD_26B118: &str =
+        "<plist><dict><key>ProductBuildVersion</key><string>26B118</string></dict></plist>";
 
     fn fixture(producer: &[u8]) -> Fixture {
         let root = tempfile::tempdir().expect("SDK root");
@@ -2700,12 +2701,12 @@ mod tests {
         let older = sdk_at(
             "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
             r#"{"Version":"26.5"}"#,
-            "<key>ProductBuildVersion</key><string>25F70</string>",
+            "<plist><dict><key>ProductBuildVersion</key><string>25F70</string></dict></plist>",
         );
         let beta = sdk_at(
             "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk",
             r#"{"Version":"27.2"}"#,
-            "<key>ProductBuildVersion</key><string>26B5044k</string>",
+            "<plist><dict><key>ProductBuildVersion</key><string>26B5044k</string></dict></plist>",
         );
         assert_eq!(key(f.sdk), key(tools), "one SDK build in two folders keyed two images");
         assert_ne!(key(f.sdk), key(older), "two SDK versions keyed one image");

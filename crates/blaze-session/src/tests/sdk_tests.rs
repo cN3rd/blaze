@@ -13,7 +13,7 @@ fn darwin_tree_requires_complete_metadata_and_internal_relative_links() {
     assert!(digest().is_err());
     fs::write(
         root.join(blaze_apple_sdk::SYSTEM_VERSION),
-        b"<key>ProductBuildVersion</key><string>26B118</string>",
+        b"<plist><dict><key>ProductBuildVersion</key><string>26B118</string></dict></plist>",
     )
     .expect("build");
     let original = digest().expect("complete SDK");
