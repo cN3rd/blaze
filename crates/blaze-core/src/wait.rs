@@ -142,7 +142,6 @@ mod direct;
 #[cfg(all(test, target_os = "linux"))]
 pub mod filtered;
 #[cfg(target_os = "linux")]
-#[expect(unsafe_code, reason = "Linux's waits: io_uring_enter, one call")]
 mod linux;
 #[cfg(target_os = "macos")]
 #[expect(
