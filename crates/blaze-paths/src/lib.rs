@@ -350,17 +350,10 @@ pub mod home {
         pub const BUILD_SCRIPT: &str = "build-script";
         pub const BUILD_SCRIPT_MODULES: &str = "modules";
         pub const BUNDLE_NATIVE: &str = "bundle-native";
-        pub const C_CACHE: &str = "c-cache";
         pub const CACHE: &str = "cache";
-        pub const COMPLETIONS: &str = "completions";
         pub const ENV_SECRET: &str = "env-secret";
-        pub const AUTH_JSON: &str = "auth.json";
-        pub const NATIVE_SYSROOT: &str = "native-sysroot-v1";
         pub const NATIVE_WORK: &str = "native-work";
         pub const PROC_MACRO: &str = "proc-macro";
-        pub const PROFILES: &str = "profiles";
-        pub const PROFILES_LIVE: &str = "live";
-        pub const REMOTE_CHECKOUTS: &str = "remote-checkouts";
         pub const RUN: &str = "run";
         pub const RUN_RECORDS: &str = "records";
         pub const SDK_ANSWERS: &str = "sdk-answers";
@@ -371,7 +364,6 @@ pub mod home {
         pub const EXTENTS: &str = "extents";
         pub const TOOLCHAIN: &str = "toolchain";
         pub const V2: &str = "v2";
-        pub const V2_LIVE: &str = "live";
     }
 
     /// Typed [`ConstPath`] values derived from [`ROOT_PATH`] via `const fn join`.
@@ -392,24 +384,16 @@ pub mod home {
         pub const BUILD_SCRIPT_MODULES: &ConstPath =
             &BUILD_SCRIPT.join(names::BUILD_SCRIPT_MODULES);
         pub const PROC_MACRO: &ConstPath = &ROOT.join(names::PROC_MACRO);
-        pub const PROFILES: &ConstPath = &ROOT.join(names::PROFILES);
-        pub const PROFILES_LIVE: &ConstPath = &PROFILES.join(names::PROFILES_LIVE);
-        pub const NATIVE_SYSROOT: &ConstPath = &ROOT.join(names::NATIVE_SYSROOT);
         pub const NATIVE_WORK: &ConstPath = &ROOT.join(names::NATIVE_WORK);
         pub const SDK_ANSWERS: &ConstPath = &ROOT.join(names::SDK_ANSWERS);
-        pub const REMOTE_CHECKOUTS: &ConstPath = &ROOT.join(names::REMOTE_CHECKOUTS);
         pub const RUN: &ConstPath = &ROOT.join(names::RUN);
         pub const RUN_RECORDS: &ConstPath = &RUN.join(names::RUN_RECORDS);
         pub const SLOTS: &ConstPath = &ROOT.join(names::SLOTS);
         pub const INFLIGHT: &ConstPath = &ROOT.join(names::INFLIGHT);
         pub const CACHE: &ConstPath = &ROOT.join(names::CACHE);
         pub const CACHE_BUNDLE_NATIVE: &ConstPath = &CACHE.join(names::BUNDLE_NATIVE);
-        pub const C_CACHE: &ConstPath = &ROOT.join(names::C_CACHE);
-        pub const COMPLETIONS: &ConstPath = &ROOT.join(names::COMPLETIONS);
         pub const ENV_SECRET: &ConstPath = &ROOT.join(names::ENV_SECRET);
-        pub const AUTH_JSON: &ConstPath = &ROOT.join(names::AUTH_JSON);
         pub const V2: &ConstPath = &ROOT.join(names::V2);
-        pub const V2_LIVE: &ConstPath = &V2.join(names::V2_LIVE);
     }
 
     pub const ROOT: &str = paths::ROOT.as_str();
@@ -425,24 +409,16 @@ pub mod home {
     pub const BUILD_SCRIPT: &str = paths::BUILD_SCRIPT.as_str();
     pub const BUILD_SCRIPT_MODULES: &str = paths::BUILD_SCRIPT_MODULES.as_str();
     pub const PROC_MACRO: &str = paths::PROC_MACRO.as_str();
-    pub const PROFILES: &str = paths::PROFILES.as_str();
-    pub const PROFILES_LIVE: &str = paths::PROFILES_LIVE.as_str();
-    pub const NATIVE_SYSROOT: &str = paths::NATIVE_SYSROOT.as_str();
     pub const NATIVE_WORK: &str = paths::NATIVE_WORK.as_str();
     pub const SDK_ANSWERS: &str = paths::SDK_ANSWERS.as_str();
-    pub const REMOTE_CHECKOUTS: &str = paths::REMOTE_CHECKOUTS.as_str();
     pub const RUN: &str = paths::RUN.as_str();
     pub const RUN_RECORDS: &str = paths::RUN_RECORDS.as_str();
     pub const SLOTS: &str = paths::SLOTS.as_str();
     pub const INFLIGHT: &str = paths::INFLIGHT.as_str();
     pub const CACHE: &str = paths::CACHE.as_str();
     pub const CACHE_BUNDLE_NATIVE: &str = paths::CACHE_BUNDLE_NATIVE.as_str();
-    pub const C_CACHE: &str = paths::C_CACHE.as_str();
-    pub const COMPLETIONS: &str = paths::COMPLETIONS.as_str();
     pub const ENV_SECRET: &str = paths::ENV_SECRET.as_str();
-    pub const AUTH_JSON: &str = paths::AUTH_JSON.as_str();
     pub const V2: &str = paths::V2.as_str();
-    pub const V2_LIVE: &str = paths::V2_LIVE.as_str();
 }
 
 /// Environment variable names owned by Blaze (one home, never hand-typed across crates).
@@ -462,9 +438,6 @@ pub mod env_vars {
     pub const BLAZE_LAUNCH_FD: &str = "BLAZE_LAUNCH_FD";
 }
 
-/// Platform executable filename suffix (`".exe"` on Windows, `""` on Unix).
-pub const EXE_SUFFIX: &str = if cfg!(windows) { ".exe" } else { "" };
-
 /// Canonical file name of the main `blaze` CLI binary on the current host.
 pub const BLAZE_BIN: &str = if cfg!(windows) { "blaze.exe" } else { "blaze" };
 
@@ -474,9 +447,6 @@ pub const LAUNCHER_BIN: &str = if cfg!(windows) { "blaze-launcher.exe" } else { 
 /// Canonical file name of `blaze-fact-shim` on the current host.
 pub const FACT_SHIM_BIN: &str =
     if cfg!(windows) { "blaze-fact-shim.exe" } else { "blaze-fact-shim" };
-
-/// Canonical Blaze home folder name under `%LOCALAPPDATA%` on Windows (`%LOCALAPPDATA%\blaze`).
-pub const WINDOWS_LOCAL_APP_DATA_DIR: &str = "blaze";
 
 // Match blaze_core::FileName::JOINED_MOST without a dependency on blaze-core.
 // A bounded scan sees at most 2048 nonempty components, with no recursion.
@@ -825,6 +795,5 @@ mod tests {
 
         assert_eq!(preferred_sep(r"C:\Users\alice"), '\\');
         assert_eq!(preferred_sep("/Users/alice"), '/');
-        assert_eq!(WINDOWS_LOCAL_APP_DATA_DIR, "blaze");
     }
 }
