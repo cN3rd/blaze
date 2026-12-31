@@ -43,7 +43,6 @@ pub(crate) mod coerce_nested;
 pub(crate) mod const_check;
 pub mod const_requires;
 pub mod const_try;
-pub mod context;
 pub(crate) mod control;
 pub(crate) mod coroutine;
 #[cfg(feature = "typed-lints")]
@@ -71,7 +70,6 @@ pub(crate) mod rpitit_use;
 #[cfg(feature = "typed-lints")]
 mod rustc_lints;
 pub(crate) mod self_path;
-pub mod semantic_lints;
 pub mod suggest;
 pub(crate) mod tail_call;
 pub(crate) mod target_feature;

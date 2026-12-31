@@ -185,11 +185,10 @@ pub use rules::call_args::{
     is_canonical_symmetric_pair, is_positional_opt_out_name,
 };
 pub use rules::drop_with;
-pub use rules::semantic_lints;
 /// The fix offered for a name that does not resolve: `Checked::suggests` and `suggest::pick`.
 pub use rules::suggest;
 pub use rules::unsafety::Undecided;
-pub use rules::{const_requires, const_try, context};
+pub use rules::{const_requires, const_try};
 pub use selected::{Projected, Selected};
 pub use stalled::{
     Stalled, StalledDecision, StalledError, check_deferring, decide_stalled, decide_stalled_listed,
