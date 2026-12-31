@@ -184,8 +184,23 @@ pub struct LirStubView<'b> {
     statics: &'b [u8],
     thread_locals: &'b [u8],
     direct_calls: &'b [u8],
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "LIR stub roundtrip tests verify the direct-call wire count")
+    )]
     direct_calls_count: u32,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "LIR stub roundtrip tests inspect the validated vtable payload"
+        )
+    )]
     vtables: &'b [u8],
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "LIR stub roundtrip tests verify the vtable wire count")
+    )]
     vtables_count: u32,
     reads: &'b [u8],
     reads_count: u32,
@@ -343,6 +358,7 @@ impl<'b> LirStubView<'b> {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn declared_count(&self) -> u32 {
         self.declared_count
     }
@@ -375,14 +391,9 @@ impl<'b> LirStubView<'b> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn direct_calls_count(&self) -> u32 {
         self.direct_calls_count
-    }
-
-    #[cfg(not(test))]
-    /// Raw packed `[u8; 32]` bytes of sorted, deduplicated direct `Space::Func` callee symbols.
-    pub(crate) fn direct_calls_bytes(&self) -> &'b [u8] {
-        self.direct_calls
     }
 
     pub fn each_direct_call(&self, mut each: impl FnMut([u8; 32])) {
@@ -393,25 +404,9 @@ impl<'b> LirStubView<'b> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn vtables_count(&self) -> u32 {
         self.vtables_count
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn each_vtable<E>(
-        &self,
-        mut each: impl FnMut(Symbol, DatumView<'b>) -> Result<(), E>,
-        malformed: impl Fn(EntryError) -> E,
-    ) -> Result<(), E> {
-        let mut c = StubCursor { bytes: self.vtables, at: 0 };
-        for _ in 0..self.vtables_count {
-            let (symbol, datum_bytes) = c.vtable_raw().map_err(&malformed)?;
-            let datum = DatumView::read(datum_bytes)
-                .map_err(EntryError::VtableDatum)
-                .map_err(&malformed)?;
-            each(symbol, datum)?;
-        }
-        Ok(())
     }
 
     /// Iterates every carried `(vtable_symbol, raw_datum_bytes)` slice without re-parsing datums.
@@ -431,12 +426,6 @@ impl<'b> LirStubView<'b> {
 
     pub(crate) fn reads_count(&self) -> u32 {
         self.reads_count
-    }
-
-    #[cfg(not(test))]
-    /// Canonical read-list payload bytes (the `reads_count` rows, in `EntryView`'s exact wire form).
-    pub(crate) fn reads_raw_bytes(&self) -> &'b [u8] {
-        self.reads
     }
 
     pub fn reads(&self) -> ReadRows<'b> {
@@ -1864,6 +1853,10 @@ pub struct One<'w> {
     /// The rows its entry declares, in the entry's order (an instance declared twice comes
     /// twice). A row may be old (reached before, perhaps already done) or new
     /// ([`How::Waiting`], nothing done for it).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live walk regression tests inspect the exact declared edges")
+    )]
     pub(crate) declared: &'w [u32],
 }
 

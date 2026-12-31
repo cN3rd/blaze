@@ -2764,17 +2764,33 @@ const HEAD_NO_TEXT: &str = "blaze head task source: no text, by cell";
 #[derive(Debug)]
 pub struct HeadDone {
     /// The cell's [`signature_name`] ([`cell_id`]).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "head task tests compare the live cell name")
+    )]
     pub(crate) name: Name,
     /// The CLI's planned key, or the standalone task's key from the item's text.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "head task tests compare the live planned key")
+    )]
     pub(crate) key: Key,
     /// The frozen head's [`FrozenHead::meaning`]: what a reader of the cell records.
     pub out: ContentId,
     /// The frozen head's bytes (the `BZFZ` form), empty when failed.
     pub bytes: RecordBytes,
     /// The one cell it defines (part 0, [`cell_id`]) and its digest, `out`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "head task tests verify the live defined cell")
+    )]
     pub(crate) defines: CapVec<(Cell, ContentId)>,
     /// Each other head cell its making read and the meaning seen there ([`reads_seen`]),
     /// sorted by cell id. The names library's answers are not here (module docs, `Frozen::reads`).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "head task tests verify live read-cell ordering")
+    )]
     pub(crate) reads: CapVec<(CellId, ContentId)>,
     pub failed: Option<FreezeError>,
 }

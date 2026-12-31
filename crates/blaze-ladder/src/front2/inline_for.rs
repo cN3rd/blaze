@@ -2808,44 +2808,40 @@ enum FieldsMetaPat<'v> {
 
 #[derive(Debug)]
 enum FieldsMetaError {
-    ReadPattern(blaze_zir::body::BadRow),
-    PatternRange(blaze_zir::body::BadRow),
-    PatternText(blaze_zir::body::TextAt),
-    RecordRows(blaze_zir::body::BadRow),
-    DecodeField(blaze_zir::body::BadRow),
-    FieldName(blaze_zir::body::TextAt),
-    BindingRange(blaze_zir::body::BadRow),
-    BindingText(blaze_zir::body::TextAt),
+    ReadPattern,
+    PatternRange,
+    PatternText,
+    RecordRows,
+    DecodeField,
+    FieldName,
+    BindingRange,
+    BindingText,
     UnknownField,
-    TupleElements(blaze_zir::body::BadRow),
-    TupleElement(EnumRenderError),
-    BodyRange(blaze_zir::body::BadRow),
-    BodySite(blaze_zir::body::TextAt),
-    BodyText(blaze_zir::body::TextAt),
+    TupleElements,
+    TupleElement,
+    BodyRange,
+    BodySite,
+    BodyText,
 }
 
 impl FieldsMetaError {
     const fn message(&self) -> &'static str {
         match self {
-            Self::ReadPattern(_) => "could not read `fields_of::<T>()` pattern",
-            Self::PatternRange(_) | Self::PatternText(_) => {
-                "could not slice `fields_of::<T>()` pattern"
-            }
-            Self::RecordRows(_) => "could not read record pattern in `fields_of::<T>()`",
-            Self::DecodeField(_) => "could not decode field pattern in `fields_of::<T>()`",
-            Self::FieldName(_) => "could not read field pattern name in `fields_of::<T>()`",
-            Self::BindingRange(_) => "could not read field binding range in `fields_of::<T>()`",
-            Self::BindingText(_) => "could not slice field binding in `fields_of::<T>()`",
+            Self::ReadPattern => "could not read `fields_of::<T>()` pattern",
+            Self::PatternRange | Self::PatternText => "could not slice `fields_of::<T>()` pattern",
+            Self::RecordRows => "could not read record pattern in `fields_of::<T>()`",
+            Self::DecodeField => "could not decode field pattern in `fields_of::<T>()`",
+            Self::FieldName => "could not read field pattern name in `fields_of::<T>()`",
+            Self::BindingRange => "could not read field binding range in `fields_of::<T>()`",
+            Self::BindingText => "could not slice field binding in `fields_of::<T>()`",
             Self::UnknownField => {
                 "`fields_of::<T>()` record patterns only support `name`, `index`, `offset`, `size`, `align`, `ty_name`, and `type_tag`"
             }
-            Self::TupleElements(_) => "could not read tuple pattern in `fields_of::<T>()`",
-            Self::TupleElement(_) => "could not slice tuple element in `fields_of::<T>()` pattern",
-            Self::BodyRange(_) => "could not read body range of `for const .. in fields_of::<T>()`",
-            Self::BodySite(_) => {
-                "could not resolve body site of `for const .. in fields_of::<T>()`"
-            }
-            Self::BodyText(_) => "could not slice body of `for const .. in fields_of::<T>()`",
+            Self::TupleElements => "could not read tuple pattern in `fields_of::<T>()`",
+            Self::TupleElement => "could not slice tuple element in `fields_of::<T>()` pattern",
+            Self::BodyRange => "could not read body range of `for const .. in fields_of::<T>()`",
+            Self::BodySite => "could not resolve body site of `for const .. in fields_of::<T>()`",
+            Self::BodyText => "could not slice body of `for const .. in fields_of::<T>()`",
         }
     }
 }
@@ -2858,25 +2854,27 @@ fn parse_fields_meta_pat<'v>(
 ) -> Result<FieldsMetaPat<'v>, FieldsMetaError> {
     {
         let pattern_text = || {
-            let range = view.pat_range(pat).map_err(FieldsMetaError::PatternRange)?;
-            view.text_at(range).map_err(FieldsMetaError::PatternText)
+            let range = view.pat_range(pat).map_err(|_| FieldsMetaError::PatternRange)?;
+            view.text_at(range).map_err(|_| FieldsMetaError::PatternText)
         };
-        match view.pat(pat).map_err(FieldsMetaError::ReadPattern)? {
+        match view.pat(pat).map_err(|_| FieldsMetaError::ReadPattern)? {
             blaze_zir::body::Pat::Wild => Ok(FieldsMetaPat::Wild),
             blaze_zir::body::Pat::Bind { .. } => {
                 let pat_src = pattern_text()?;
                 Ok(FieldsMetaPat::Descriptor { pat_src, bound_pat: Some(pat) })
             }
             blaze_zir::body::Pat::Record { fields, .. } => {
-                let rows = view.rows(fields).map_err(FieldsMetaError::RecordRows)?;
+                let rows = view.rows(fields).map_err(|_| FieldsMetaError::RecordRows)?;
                 let mut binds: Vec<TypeFieldBind<'v>> = Vec::with_capacity(rows.len());
                 for &row in rows {
                     let fp = blaze_zir::body::FieldPat::decode(row)
-                        .map_err(FieldsMetaError::DecodeField)?;
-                    let field_key = view.name_text(fp.name).map_err(FieldsMetaError::FieldName)?;
+                        .map_err(|_| FieldsMetaError::DecodeField)?;
+                    let field_key =
+                        view.name_text(fp.name).map_err(|_| FieldsMetaError::FieldName)?;
                     let pat_range =
-                        view.pat_range(fp.pat).map_err(FieldsMetaError::BindingRange)?;
-                    let pat_src = view.text_at(pat_range).map_err(FieldsMetaError::BindingText)?;
+                        view.pat_range(fp.pat).map_err(|_| FieldsMetaError::BindingRange)?;
+                    let pat_src =
+                        view.text_at(pat_range).map_err(|_| FieldsMetaError::BindingText)?;
                     let kind = TypeFieldKind::of(field_key).ok_or(FieldsMetaError::UnknownField)?;
                     if !pat_is_wild(view, fp.pat) {
                         binds.push(TypeFieldBind { kind, pat_src });
@@ -2885,7 +2883,7 @@ fn parse_fields_meta_pat<'v>(
                 Ok(FieldsMetaPat::Fields(binds))
             }
             blaze_zir::body::Pat::Tuple { elems, rest: None } => {
-                let ids = view.ids(elems).map_err(FieldsMetaError::TupleElements)?;
+                let ids = view.ids(elems).map_err(|_| FieldsMetaError::TupleElements)?;
                 let spec: &[TypeFieldKind] = match ids.len() {
                     2 => &[TypeFieldKind::Name, TypeFieldKind::Offset],
                     3 => &[TypeFieldKind::Name, TypeFieldKind::Index, TypeFieldKind::Offset],
@@ -2903,7 +2901,7 @@ fn parse_fields_meta_pat<'v>(
                 let mut binds: Vec<TypeFieldBind<'v>> = Vec::with_capacity(ids.len());
                 for (&id, &kind) in ids.iter().zip(spec.iter()) {
                     let (_, pat_src) =
-                        slice_pat_elem(view, id).map_err(FieldsMetaError::TupleElement)?;
+                        slice_pat_elem(view, id).map_err(|_| FieldsMetaError::TupleElement)?;
                     if !pat_is_wild(view, tc::PatId(id)) {
                         binds.push(TypeFieldBind { kind, pat_src });
                     }
@@ -3097,9 +3095,9 @@ fn fields_meta_site<'v>(
     site: InlineForSite,
 ) -> Result<FieldsMetaSite<'v>, FieldsMetaError> {
     let pat = parse_fields_meta_pat(view, site.pat)?;
-    let body_br = view.expr_range(site.body).map_err(FieldsMetaError::BodyRange)?;
-    let body_sr = view.site(body_br).map_err(FieldsMetaError::BodySite)?;
-    let body_src = view.text_at(body_br).map_err(FieldsMetaError::BodyText)?;
+    let body_br = view.expr_range(site.body).map_err(|_| FieldsMetaError::BodyRange)?;
+    let body_sr = view.site(body_br).map_err(|_| FieldsMetaError::BodySite)?;
+    let body_src = view.text_at(body_br).map_err(|_| FieldsMetaError::BodyText)?;
     let (need, reflected_spans) = match &pat {
         FieldsMetaPat::Descriptor { bound_pat: Some(bound_pat), .. } => {
             let (mut need, spans) = descriptor_uses(view, body_sr, *bound_pat);

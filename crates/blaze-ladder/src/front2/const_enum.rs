@@ -44,7 +44,7 @@
 
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::{ItemDetail, Range};
-use blaze_typeck::{ItemKey, PNode, PTy, PortableTys};
+use blaze_typeck::{PNode, PTy, PortableTys};
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 
 use super::keys::checker_of;
@@ -92,9 +92,9 @@ pub(super) enum Term {
     NotEnum,
     /// A unit variant of `want`'s enum: its value.
     Is(PTy),
-    /// A variant of ANOTHER enum than `want`'s (its key): a type mismatch, which the caller
+    /// A variant of ANOTHER enum than `want`'s: a type mismatch, which the caller
     /// words with the argument's text.
-    OtherEnum(ItemKey),
+    OtherEnum,
 }
 
 /// The const argument `text` (braces already taken off, trimmed) for a parameter of type
@@ -137,7 +137,7 @@ pub(super) fn term(
         Kind::Variant { adt, index } if usize::try_from(found.consumed).ok() == Some(n) => {
             let of = checker_of(adt);
             if of != enum_ {
-                return Ok(Term::OtherEnum(of));
+                return Ok(Term::OtherEnum);
             }
             // As `PortableTys::variant_value` builds it: the enum with no arguments, then the
             // variant's index under it.

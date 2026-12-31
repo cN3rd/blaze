@@ -1438,10 +1438,9 @@ impl core::fmt::Display for TaskError {
     }
 }
 
-/// A body task's answer: the engine's result, the records made inline, and what tests compare.
+/// A body task's answer: the engine's result and what tests compare.
 pub struct BodyOut {
     pub done: Done,
-    pub(crate) made: SVec<Made>,
     /// The verdict's canonical bytes: `done.out` is their digest.
     pub bytes: CapVec<u8>,
     /// The recorder's list (sorted, each once), before it is named as cells.
@@ -1458,9 +1457,6 @@ pub struct BodyOut {
     /// own reads are in `reads` too (share.rs, "A HIT IS ONE READ"); the engine names a goal
     /// as a cell of its own once goals are records.
     pub goal_hits: CapVec<blaze_solve::share::GoalHit>,
-    /// The reads the body's recorder was offered and kept (recorder.rs [`ReadTally`](super::recorder::ReadTally)):
-    /// the Bodies stage's reads line.
-    pub(crate) read_tally: super::recorder::ReadTally,
 }
 
 /// A body task's answer by [`check_body_split`], in TWO allocators (rule 11: by lifetime): what
@@ -1480,18 +1476,12 @@ pub(crate) struct BodyChecked {
     pub(crate) findings: u32,
     /// Each cell the body read with the digest [`Make`] gave, sorted by cell and each once.
     pub(crate) cells: CapVec<(CellId, ContentId)>,
-    pub(crate) made: SVec<Made>,
     /// As [`BodyOut`]'s fields of the same names.
     pub(crate) bytes: CapVec<u8>,
     pub(crate) reads: CapVec<TableRead>,
     pub(crate) held: CapVec<(TableRead, u128)>,
     pub(crate) said: CapVec<Said>,
     pub(crate) goal_hits: CapVec<blaze_solve::share::GoalHit>,
-    pub(crate) read_tally: super::recorder::ReadTally,
-    /// What the check's working lists took in `work` ([`WorkBytes`]).
-    pub(crate) work: WorkBytes,
-    /// As [`BodyReads::typed`].
-    pub(crate) typed: Option<crate::front2::project::CheckedBytes>,
 }
 
 /// The bytes a body's check took in its `work` allocator, by kind, counted from the lists'
@@ -1596,8 +1586,8 @@ pub(super) fn check_body_in<'n, 'a>(
 ) -> Result<BodyOut, TaskError> {
     let checked = check_split(tables, task, frame, make, coverage)?;
     let done = checked.done_in(task, task.planned.name);
-    let BodyChecked { made, bytes, reads, held, said, goal_hits, read_tally, .. } = checked;
-    Ok(BodyOut { done, made, bytes, reads, held, said, goal_hits, read_tally })
+    let BodyChecked { bytes, reads, held, said, goal_hits, .. } = checked;
+    Ok(BodyOut { done, bytes, reads, held, said, goal_hits })
 }
 
 #[cfg(test)]
@@ -1685,20 +1675,8 @@ fn check_split<'n, 'a>(
     make: &dyn Make<'a>,
     coverage: Coverage,
 ) -> Result<BodyChecked, TaskError> {
-    let BodyReads {
-        out: digest,
-        failed,
-        findings,
-        reads,
-        bytes,
-        held,
-        said,
-        goal_hits,
-        read_tally,
-        work: mut work_bytes,
-        typed,
-        ..
-    } = record_body(tables, task, frame, coverage, true)?;
+    let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, .. } =
+        record_body(tables, task, frame, coverage, true)?;
     let mut made = SVec::new();
     let mut cells = { CapVec::with_capacity(reads.len()) };
     for read in &reads {
@@ -1710,24 +1688,7 @@ fn check_split<'n, 'a>(
     }
     cells.sort_unstable_by_key(|pair| pair.0);
     crate::sorted::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
-    work_bytes.cells =
-        u64::try_from(cells.capacity().saturating_mul(core::mem::size_of::<(CellId, ContentId)>()))
-            .unwrap_or(u64::MAX);
-    Ok(BodyChecked {
-        out: digest,
-        failed,
-        findings,
-        cells,
-        made,
-        bytes,
-        reads,
-        held,
-        said,
-        goal_hits,
-        read_tally,
-        work: work_bytes,
-        typed,
-    })
+    Ok(BodyChecked { out: digest, failed, findings, cells, bytes, reads, held, said, goal_hits })
 }
 
 fn record_body<'n>(
@@ -2679,7 +2640,6 @@ struct CollectedBody {
     locals: CapVec<ItemKey>,
     // Move the checked_record encoder's buffer through to the caller without copying.
     typed: Option<crate::front2::project::CheckedBytes>,
-    typed_stalled: bool,
     held: CapVec<(TableRead, u128)>,
     said: CapVec<Said>,
     asked: blaze_ask::Counts,
@@ -2834,17 +2794,17 @@ fn collect_body_reads<'v, 'n, 'w>(
     // refused fails the task by name (rule 3).
     let root_reached = reached.iter_mut().find(|one| one.within.is_none());
     let clean = root_reached.filter(|one| keeps_typed(&one.got.0));
-    let (typed, typed_stalled) = match clean.and_then(|one| one.got.0.typed.take()) {
-        Some(Ok(record)) => (Some(record), false),
+    let typed = match clean.and_then(|one| one.got.0.typed.take()) {
+        Some(Ok(record)) => Some(record),
         // Its stalled goals were not all proved on their exact interiors (front2 stalled_goals.rs;
         // proved ones keep the record, borrows.rs `check_borrows_in`, F18): a `TypedGap` for
-        // the run, counted (`typed_stalled`), never a failed task (D163).
+        // the run, never a failed task (D163).
         Some(Err(blaze_typeck::checked_record::CheckedRecordError::NotClean {
             what: "stalled",
             ..
-        })) => (None, true),
+        })) => None,
         Some(Err(why)) => return Err(TaskError::Typed { body: name, why }),
-        None => (None, false),
+        None => None,
     };
     // `findings` summed over the root and its local fns (u32, saturating), as the row's.
     Ok(CollectedBody {
@@ -2855,7 +2815,6 @@ fn collect_body_reads<'v, 'n, 'w>(
         const_texts,
         locals,
         typed,
-        typed_stalled,
         held,
         said,
         asked,

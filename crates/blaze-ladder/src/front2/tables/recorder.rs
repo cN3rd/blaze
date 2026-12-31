@@ -724,6 +724,7 @@ impl SharedBindingKeys {
     }
 
     /// How many distinct `(ns, name)` cell keys this stretch cache has derived via BLAKE3.
+    #[cfg(test)]
     pub(crate) fn derived(&self) -> u64 {
         self.inner.borrow().derived()
     }
@@ -978,9 +979,19 @@ impl<'a> Recorder<'a> {
     }
 
     /// Direct slice view of [`Recorder::mod_blooms`] when `&mut self` is held.
+    #[cfg(test)]
     pub(crate) fn mod_blooms_slice(&mut self) -> &[(ItemKey, u128)] {
         self.refresh_mod_blooms();
         self.mod_blooms.get_mut().as_slice()
+    }
+
+    /// How many binding cell keys this recorder (or its shared stretch cache) derived.
+    #[cfg(test)]
+    pub(crate) fn binding_keys_derived(&self) -> u64 {
+        match &self.binding_keys {
+            BindingCache::Owned(keys) => keys.borrow().derived(),
+            BindingCache::Shared(shared) => shared.derived(),
+        }
     }
 
     /// Resets accumulated per-module Bloom masks in place while retaining the backing allocation
@@ -990,15 +1001,6 @@ impl<'a> Recorder<'a> {
         self.blooms_dirty.set(true);
         if let Some(filters) = self.filters.get() {
             filters.clear_bloom_filters();
-        }
-    }
-
-    /// How many binding cell keys this recorder (or its shared stretch cache) derived: one per
-    /// distinct binding read, whatever the number of lookups (the floor's counter).
-    pub(crate) fn binding_keys_derived(&self) -> u64 {
-        match &self.binding_keys {
-            BindingCache::Owned(keys) => keys.borrow().derived(),
-            BindingCache::Shared(shared) => shared.derived(),
         }
     }
 
@@ -1062,6 +1064,7 @@ impl<'a> Recorder<'a> {
 
     /// Return a transferred item's list after placement, reusing its slots for the next
     /// item's new cells. Dropping a non-top buffer would leave it in the entry's bump frame.
+    #[cfg(test)]
     pub(crate) fn reuse_item_buffer(&mut self, mut batch: Vec<TableRead>) {
         let pending = self.reads.get_mut();
         if pending.is_empty() && pending.capacity() < batch.capacity() {
@@ -1080,31 +1083,8 @@ impl<'a> Recorder<'a> {
         }
     }
 
-    #[cfg(not(test))]
-    /// A head read whole ([`TableRead::Head`]).
-    pub(crate) fn head(&self, item: [u8; 16], part: u8) {
-        self.read(TableRead::Head { item, part });
-    }
-
-    #[cfg(not(test))]
-    /// An impl bucket read ([`TableRead::Impls`]).
-    pub(crate) fn impls(&self, krate: [u8; 16], bucket: [u8; 16]) {
-        self.read(TableRead::Impls { krate, bucket });
-    }
-
-    #[cfg(not(test))]
-    /// A crate's lang rows ([`NameCell::Lang`]: a names cell, absent where it declares none).
-    pub(crate) fn lang(&self, krate: [u8; 8]) {
-        self.read(TableRead::Names(NameCell::Lang { krate }));
-    }
-
-    #[cfg(not(test))]
-    /// A section of a crate's names read whole (a question no cell answers).
-    pub(crate) fn whole(&self, krate: [u8; 8], section: Section) {
-        self.read(TableRead::Names(NameCell::Whole { krate, section }));
-    }
-
     /// An items row's cell.
+    #[cfg(test)]
     pub(crate) fn item(&self, key: ItemKey) {
         self.read(TableRead::Names(NameCell::Item { key }));
     }

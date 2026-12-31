@@ -573,6 +573,7 @@ impl LayoutShape {
 
     /// Convenience constructor for inhabited types with a known primary niche (e.g. `&T`, `bool`,
     /// `NonZero<T>`, `NonNull<T>`).
+    #[cfg(test)]
     pub(crate) const fn with_niche(
         size: u64,
         align: u64,
@@ -588,6 +589,7 @@ impl LayoutShape {
     }
 
     /// Unit `()` layout shape: size 0, align 1, ZST, inhabited, no niche.
+    #[cfg(test)]
     pub(crate) const UNIT: LayoutShape = LayoutShape::plain(0, 1, AbiClass::Zst);
 
     /// Never `!` / `Infallible` layout shape: size 0, align 1, ZST, uninhabited.
@@ -602,6 +604,7 @@ impl LayoutShape {
     pub(crate) const PTR64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Ptr64);
 
     /// 64-bit non-null thin pointer/reference (`&T`, `&mut T`, `NonNull<T>`, `fn()`).
+    #[cfg(test)]
     pub(crate) const NON_NULL_PTR: LayoutShape =
         LayoutShape::with_niche(8, 8, AbiClass::Ptr64, NicheShape::NON_NULL_PTR);
 
@@ -706,6 +709,7 @@ impl ArgInfo {
     /// `false` otherwise (`u64`/`i64`/etc.). Use [`Self::with_lir_ptr_scalar`] when modeling
     /// nullable pointer scalars (`*const T`, `Option<&T>`) or non-pointer non-null scalars
     /// (`NonZero<u64>`).
+    #[cfg(test)]
     pub(crate) const fn sized(ty: PTy, shape: LayoutShape, needs_drop: bool) -> ArgInfo {
         let lir_ptr_scalar = shape.is_thin_pointer()
             || (matches!(shape.abi, AbiClass::Int64)
@@ -736,6 +740,7 @@ impl ArgInfo {
     /// Lifts a [`CanonTy`] back into an [`ArgInfo`] (using `placeholder_ty` for non-concrete
     /// variants). Used to prove and exercise idempotency:
     /// `canonicalize_args(u, lift(canonicalize_args(u, args))) == canonicalize_args(u, args)`.
+    #[cfg(test)]
     pub(crate) const fn from_canon(ct: CanonTy, placeholder_ty: PTy) -> ArgInfo {
         match ct {
             CanonTy::Unused => Self::sized(placeholder_ty, LayoutShape::UNIT, false),
@@ -811,27 +816,6 @@ impl CanonicalArgs {
     #[inline]
     pub(crate) fn canonicalized_count(&self) -> usize {
         self.canonicalized_count
-    }
-
-    #[cfg(test)]
-    /// `true` iff at least one parameter was canonicalized.
-    #[inline]
-    pub(crate) fn is_changed(&self) -> bool {
-        self.canonicalized_count > 0
-    }
-
-    #[cfg(test)]
-    /// Total number of generic arguments.
-    #[inline]
-    pub(crate) fn len(&self) -> usize {
-        self.args.len()
-    }
-
-    #[cfg(test)]
-    /// `true` iff there are zero generic arguments.
-    #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.args.is_empty()
     }
 }
 
@@ -1013,12 +997,6 @@ pub(crate) trait AnalysisFacts {
 
     /// Well-known `core::mem::ManuallyDrop` ADT key, if present.
     fn manually_drop(&self) -> Option<ItemKey> {
-        None
-    }
-
-    /// Well-known `alloc::boxed::Box` ADT key, if present (needed only for `Proj::DerefBox`
-    /// type peeling).
-    fn own_box(&self) -> Option<ItemKey> {
         None
     }
 
@@ -1676,7 +1654,6 @@ pub(crate) struct CallEdge {
 /// Local parameter-usage analysis of one function body before interprocedural propagation.
 pub(crate) struct FnAnalysis {
     pub(crate) item: ItemKey,
-    pub(crate) param_count: u32,
     /// Local [`ParamUse`] bitflags per generic parameter `0..param_count`.
     pub(crate) local_use: CapVec<ParamUse>,
     /// Direct function-item calls, reified fn items, and custom `Drop` impl calls.
@@ -1752,12 +1729,8 @@ const fn combine_adt_ctx(outer: WalkCtx, adt_use: AdtParamUse) -> WalkCtx {
 pub(crate) struct PropagatedUsage {
     /// Sorted by `ItemKey`: `(item, start, len)`.
     index: CapVec<(ItemKey, u32, u32)>,
-    /// Per-input-function slice range `(start, len)` in `usage`, matching the `analyses` slice order.
-    by_order: CapVec<(u32, u32)>,
     /// Flat array of converged [`ParamUse`] values.
     usage: CapVec<ParamUse>,
-    /// Iterations taken to reach fixpoint.
-    pub(crate) iterations: u32,
 }
 
 impl PropagatedUsage {
@@ -1809,7 +1782,7 @@ pub(crate) fn propagate_call_graph<'t>(
         let mut stack = CapVec::new();
         let mut next_caller = CapVec::new();
 
-        for iter in 0..MAX_FIXED_POINT_ITERS {
+        for _ in 0..MAX_FIXED_POINT_ITERS {
             let mut changed = false;
             for (caller_idx, caller) in analyses.iter().enumerate() {
                 if caller.call_edges.is_empty() {
@@ -1898,7 +1871,7 @@ pub(crate) fn propagate_call_graph<'t>(
                 }
             }
             if !changed {
-                return Ok(PropagatedUsage { index, by_order, usage, iterations: iter + 1 });
+                return Ok(PropagatedUsage { index, usage });
             }
         }
         Err(PolyError::IterationCap { cap: MAX_FIXED_POINT_ITERS })
@@ -2251,6 +2224,13 @@ pub(crate) struct CanonicalInstance {
     /// Effective canonical arguments (exotic unrepresentable layouts and const params stay `Concrete`).
     pub(crate) canon: CapVec<CanonTy>,
     /// Deterministic layout-erased canonical [`Symbol`] used as the sharing cache key (Rules 21, 25).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "live canonical-key tests compare deterministic instance symbols"
+        )
+    )]
     pub(crate) symbol: Symbol,
     /// Item-independent canonical argument identity, including retained concrete arguments.
     pub(crate) shape_key: PolyShapeKey,
@@ -2266,6 +2246,13 @@ pub(crate) struct CanonicalInstance {
     /// the original LIR pointer flag must agree with the representative's ABI class.
     pub(crate) lir_signature_invariant: bool,
     /// `true` iff `rep_list` strictly differs from the original concrete `args`.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "canonical representative tests compare changed argument lists"
+        )
+    )]
     pub(crate) rep_changed: bool,
 }
 
@@ -2376,12 +2363,28 @@ pub(crate) enum PolyOptOutReason {
 #[derive(Debug)]
 pub(crate) enum PolyDedupDecision {
     Deduplicate {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "deduplication tests assert the selected item")
+        )]
         item: ItemKey,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "deduplication tests compare canonical shape keys")
+        )]
         shape_key: PolyShapeKey,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "deduplication tests assert optimization tiers")
+        )]
         opt_tier: OptTier,
         canonical: CanonicalInstance,
     },
     OptOut {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "live opt-out tests assert refusal causes")
+        )]
         reason: PolyOptOutReason,
     },
 }
@@ -2602,6 +2605,7 @@ struct WitnessTail<'t> {
 }
 
 enum WitnessSource<'t> {
+    #[cfg(test)]
     Text(&'t str),
     Parsed(WitnessSyntax<'t>),
 }
@@ -2749,7 +2753,12 @@ fn witness_text_usage(
         fill_concrete(&mut usage, ParamUse::NON_RUST_ABI);
         return Ok(usage);
     }
-    if matches!(source, WitnessSource::Text("")) || own_count == 0 {
+    #[cfg(test)]
+    if matches!(source, WitnessSource::Text("")) {
+        fill_concrete(&mut usage, ParamUse::UNANALYZED_CALLEE);
+        return Ok(usage);
+    }
+    if own_count == 0 {
         fill_concrete(&mut usage, ParamUse::UNANALYZED_CALLEE);
         return Ok(usage);
     }
@@ -2803,12 +2812,17 @@ fn witness_text_usage(
     }
 
     // Reuse the planner's parse, or parse only when the standalone signature walk needs it.
+    #[cfg(test)]
     let lexed;
+    #[cfg(test)]
     let mut tokens = CapVec::new();
+    #[cfg(test)]
     let mut params = CapVec::new();
+    #[cfg(test)]
     let mut patterns = CapVec::new();
     let WitnessSyntax { toks, own_params, gen_span, tail } = match source {
         WitnessSource::Parsed(parsed) => parsed,
+        #[cfg(test)]
         WitnessSource::Text(text) => {
             lexed = LexedStr::new(Edition::Edition2024, text);
             let Some(parsed) = ({
@@ -6028,7 +6042,7 @@ pub(crate) fn analyze_checked_body(
     let mut edge_args = CapVec::new();
 
     if param_count == 0 {
-        return Ok(FnAnalysis { item, param_count, local_use, call_edges, edge_args });
+        return Ok(FnAnalysis { item, local_use, call_edges, edge_args });
     }
 
     // Fast conservative whole-body soundness guards.
@@ -6036,13 +6050,13 @@ pub(crate) fn analyze_checked_body(
         for slot in local_use.iter_mut() {
             *slot |= ParamUse::NON_RUST_ABI;
         }
-        return Ok(FnAnalysis { item, param_count, local_use, call_edges, edge_args });
+        return Ok(FnAnalysis { item, local_use, call_edges, edge_args });
     }
     if has_inline_for {
         for slot in local_use.iter_mut() {
             *slot |= ParamUse::REFLECTION;
         }
-        return Ok(FnAnalysis { item, param_count, local_use, call_edges, edge_args });
+        return Ok(FnAnalysis { item, local_use, call_edges, edge_args });
     }
     if view.coroutine.is_some()
         || !checked.closures.is_empty()
@@ -6054,7 +6068,7 @@ pub(crate) fn analyze_checked_body(
         for slot in local_use.iter_mut() {
             *slot |= ParamUse::UNANALYZED_CALLEE;
         }
-        return Ok(FnAnalysis { item, param_count, local_use, call_edges, edge_args });
+        return Ok(FnAnalysis { item, local_use, call_edges, edge_args });
     }
 
     {
@@ -6102,7 +6116,7 @@ pub(crate) fn analyze_checked_body(
         cx.pack_edges()?;
     }
 
-    Ok(FnAnalysis { item, param_count, local_use, call_edges, edge_args })
+    Ok(FnAnalysis { item, local_use, call_edges, edge_args })
 }
 
 // Edges initially point into checked.types. Only pack the arguments of distinct
@@ -6803,8 +6817,6 @@ pub(crate) struct WitnessPlan {
     pub(crate) bounds: CapVec<WitnessBoundSpec>,
     /// Flat backing storage for trait arguments after `Self` (types of `checked.types`, strictly ground).
     pub(crate) bound_arg_tys: CapVec<PTy>,
-    /// All traits whose `ObjectTrait` shapes were consulted (for Rule 21 read logging).
-    pub(crate) traits: CapVec<ItemKey>,
 }
 
 impl WitnessPlan {
@@ -7192,7 +7204,6 @@ pub(crate) fn analyze_witness_plan(
     let mut ground_stack = CapVec::new();
     let mut raw_bounds: CapVec<WitnessBoundSpec> = CapVec::new();
     let mut bound_arg_tys = CapVec::new();
-    let mut consulted_traits = CapVec::new();
     let checked_tys = checked.types.view();
 
     {
@@ -7380,10 +7391,7 @@ pub(crate) fn analyze_witness_plan(
             }
         };
 
-        // Index by the checked table's immutable argument slices. Keep output
-        // rows in encounter order, including traits consulted for discarded bounds.
-        let mut seen_traits =
-            hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        // Index by the checked table's immutable argument slices.
         let mut bound_index = hashbrown::HashMap::<
             (u32, ItemKey, &[PTy]),
             usize,
@@ -7475,9 +7483,6 @@ pub(crate) fn analyze_witness_plan(
                                         if let Some((slot, false)) = shape.slot_info(callee_item) {
                                             if slot < 64 {
                                                 let slot_bit = 1u64 << slot;
-                                                if seen_traits.insert(trait_key) {
-                                                    consulted_traits.push(trait_key);
-                                                }
                                                 let key = (p, trait_key, tail);
                                                 if let Some(&index) = bound_index.get(&key) {
                                                     raw_bounds
@@ -7605,7 +7610,7 @@ pub(crate) fn analyze_witness_plan(
         return Ok(None);
     }
 
-    Ok(Some(WitnessPlan { levels, bounds, bound_arg_tys, traits: consulted_traits }))
+    Ok(Some(WitnessPlan { levels, bounds, bound_arg_tys }))
 }
 
 // ---------------------------------------------------------------------------
@@ -7686,12 +7691,6 @@ impl CanonTable {
     #[inline]
     pub(crate) fn stats(&self) -> CanonStats {
         self.stats
-    }
-
-    #[cfg(test)]
-    #[inline]
-    pub(crate) fn unique_count(&self) -> usize {
-        self.symbols.len()
     }
 
     #[cfg(test)]
@@ -9024,7 +9023,7 @@ mod tests {
             call_edges.push(CallEdge { callee, args_start: 0, args_len: 1, is_drop_edge });
             edge_args.push(ty)
         }
-        FnAnalysis { item, param_count: 1, local_use, call_edges, edge_args }
+        FnAnalysis { item, local_use, call_edges, edge_args }
     }
 
     struct MiniLayoutFacts;

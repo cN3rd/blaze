@@ -326,15 +326,39 @@ pub enum LtoRowResult {
 /// Output of [`optimize_export_all_par_cached`].
 pub struct ExportAllLtoOut {
     /// Generic misses considered by the pre-emit shape pass, including refusals.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO shape tests assert candidate statistics")
+    )]
     pub(crate) nominal_instances: u64,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO shape tests assert canonicalization statistics")
+    )]
     pub(crate) canonical_shapes: u64,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO tests assert pre-emit deduplication statistics")
+    )]
     pub(crate) dedup_saved: u64,
     /// Generic rows folded by exact post-lowering equality. Pre-lowering
     /// sharing happens upstream in the walk, before these rows exist.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO quotient tests assert deduplicated rows")
+    )]
     pub(crate) quotient_hits: u64,
     /// Eligible generic representatives retained by this LTO run.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO quotient tests assert retained representatives")
+    )]
     pub(crate) quotient_misses: u64,
     /// Missed generic rows without sufficient evidence for sharing.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO quotient tests assert ineligible rows")
+    )]
     pub(crate) quotient_ineligible: u64,
     /// Optimized rows replacing their baseline `HomeCodeStore` entries in the exported binary.
     pub rows: Vec<LtoRowResult>,
@@ -353,13 +377,19 @@ pub struct ExportAllLtoOut {
     pub optimized_bodies: usize,
     /// Total non-root, non-address-taken helpers dead-stripped before machine-code emission after
     /// all their call sites were inlined away.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live LTO tests assert helper dead stripping")
+    )]
     pub(crate) skipped_dead_emit: usize,
     /// Total callee bodies spliced across all optimized functions.
     pub total_inlined: usize,
     /// Tarjan SCCs whose canonical `BLZOLT01` digest hit the store in `O(|SCC|)` with zero LIR
     /// decoding, zero PGO/CHA/inlining, and zero Zero-ABI / opt emission.
+    #[cfg_attr(not(test), expect(dead_code, reason = "live LTO cache tests assert SCC hits"))]
     pub(crate) cached_sccs: usize,
     /// Tarjan SCCs that missed `BLZOLT01` and entered LIR lowering, ThinLTO, and opt emission.
+    #[cfg_attr(not(test), expect(dead_code, reason = "live LTO cache tests assert SCC rebuilds"))]
     pub(crate) rebuilt_sccs: usize,
     /// Fine-grained sub-phase timings and cache hit/miss counts.
     pub times: ExportLtoTimes,

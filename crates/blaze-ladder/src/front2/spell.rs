@@ -122,12 +122,25 @@ impl<'b> Spelling<'b> {
 #[derive(Debug)]
 pub(crate) enum ItemUnspelled {
     /// The names library holds no text for the item.
+    #[expect(dead_code, reason = "the error is printed with Debug in live name_about diagnostics")]
     NoText(LibKey),
     /// Its head did not lower (heads.rs `lower`).
+    #[expect(
+        dead_code,
+        reason = "the head error is printed with Debug in live name_about diagnostics"
+    )]
     Head(super::heads::HeadError),
     /// Its lowering's names did not read back.
+    #[expect(
+        dead_code,
+        reason = "the names error is printed with Debug in live name_about diagnostics"
+    )]
     Names(Why),
     /// Its lowering interns no such name.
+    #[expect(
+        dead_code,
+        reason = "the item and missing name are printed with Debug in live name_about diagnostics"
+    )]
     Absent(LibKey, Unspelled),
 }
 

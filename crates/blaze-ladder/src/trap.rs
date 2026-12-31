@@ -163,6 +163,7 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
+    #[cfg(any(test, target_arch = "aarch64"))]
     const fn holds(self, at: usize) -> bool {
         at >= self.lo && at < self.hi
     }
@@ -173,18 +174,42 @@ impl Bounds {
 pub(crate) enum WalkEnd {
     /// A record's return address is outside the placed code: the frame that entered the
     /// program (stub.rs `enter`). The normal end.
+    #[cfg_attr(
+        not(any(test, target_arch = "aarch64")),
+        expect(dead_code, reason = "the AArch64 trap handler constructs frame-walk endpoints")
+    )]
     Entered,
     /// A frame pointer of 0: the chain ended inside the placed code.
+    #[cfg_attr(
+        not(any(test, target_arch = "aarch64")),
+        expect(dead_code, reason = "the AArch64 trap handler detects null frame pointers")
+    )]
     Null,
     /// A frame pointer whose record is not inside the thread's stack: refused, not read.
+    #[cfg_attr(
+        not(any(test, target_arch = "aarch64")),
+        expect(dead_code, reason = "the AArch64 trap handler checks stack boundaries")
+    )]
     Outside { fp: usize },
     /// A frame pointer that is not 16-byte aligned (AAPCS64 keeps `sp`, and so a frame record
     /// pushed by `stp .., [sp, #-16]!`, 16-byte aligned): refused, not read.
+    #[cfg_attr(
+        not(any(test, target_arch = "aarch64")),
+        expect(dead_code, reason = "the AArch64 trap handler checks frame alignment")
+    )]
     Misaligned { fp: usize },
     /// A frame pointer inside the stack but not above the record before it (a caller's record
     /// is always above its callee's: the stack grows down): refused, not read.
+    #[cfg_attr(
+        not(any(test, target_arch = "aarch64")),
+        expect(dead_code, reason = "the AArch64 trap handler checks frame order")
+    )]
     NotRising { fp: usize },
     /// [`MOST_CALLERS`] return addresses were read and the chain goes on.
+    #[cfg_attr(
+        not(any(test, target_arch = "aarch64")),
+        expect(dead_code, reason = "the AArch64 trap handler bounds the caller chain")
+    )]
     Cap,
 }
 
@@ -206,7 +231,7 @@ impl Walk {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
 /// Walks the frame records from `fp` (the trapping body's own record): each record's return
 /// address, while it is in `code`. `read` is asked ONLY for the two words of a record already
 /// checked to lie inside `stack`, aligned and above the record before it; every other frame

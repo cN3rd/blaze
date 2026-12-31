@@ -34,7 +34,7 @@
 //! unsizing site takes as the interior gap (blaze-typeck rules/coerce_interior.rs). Owed: the
 //! row says which it holds, so a plain auto goal resting on a superset `No` is the gap too.
 
-use blaze_borrow::lower::{InteriorPart, Refusal, lower_async_witness};
+use blaze_borrow::lower::{InteriorPart, lower_async_witness};
 use blaze_typeck as tc;
 use std::vec::Vec;
 
@@ -49,7 +49,7 @@ use super::source::NamesSource;
 pub(crate) enum BlockInterior {
     /// Sorted, deduplicated parts kept with the other block records.
     Exact(Vec<InteriorPart>),
-    Refused(Refusal),
+    Refused,
 }
 
 /// The exact interiors of one body's async blocks, by the block's expression id, in expression
@@ -94,7 +94,7 @@ pub(crate) fn exact_interiors<'n, S: NamesSource<'n>>(
             .and_then(|w| w.interior_parts(done, block))
         {
             Ok(parts) => BlockInterior::Exact({ <[_]>::to_vec(&parts) }),
-            Err(why) => BlockInterior::Refused(why),
+            Err(_) => BlockInterior::Refused,
         };
         blocks.push((block, got));
     }

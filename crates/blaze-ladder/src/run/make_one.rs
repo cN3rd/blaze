@@ -7888,7 +7888,6 @@ struct FrontPolyFacts<'p, 'a, P> {
     program: &'p P,
     phantom_data: Option<ItemKey>,
     manually_drop: Option<ItemKey>,
-    own_box: Option<ItemKey>,
     adt_graph: &'a crate::front2::poly_canon::AdtGraphSummary,
 }
 
@@ -7907,10 +7906,6 @@ impl<P: FrontEnd> crate::front2::poly_canon::AnalysisFacts for FrontPolyFacts<'_
 
     fn manually_drop(&self) -> Option<ItemKey> {
         self.manually_drop
-    }
-
-    fn own_box(&self) -> Option<ItemKey> {
-        self.own_box
     }
 
     fn adt_summary(
@@ -8102,7 +8097,6 @@ fn interproc_poly_mode_for(
 struct LangFacts {
     phantom_data: Option<ItemKey>,
     manually_drop: Option<ItemKey>,
-    own_box: Option<ItemKey>,
 }
 
 impl LangFacts {
@@ -8110,7 +8104,6 @@ impl LangFacts {
         Ok(Self {
             phantom_data: program.lang_item(LangItem::PhantomData).map_err(RunError::Lang)?,
             manually_drop: program.lang_item(LangItem::ManuallyDrop).map_err(RunError::Lang)?,
-            own_box: program.lang_item(LangItem::OwnedBox).map_err(RunError::Lang)?,
         })
     }
 
@@ -8146,9 +8139,6 @@ impl AnalysisFacts for LangFacts {
     }
     fn manually_drop(&self) -> Option<ItemKey> {
         self.manually_drop
-    }
-    fn own_box(&self) -> Option<ItemKey> {
-        self.own_box
     }
 }
 
@@ -8307,7 +8297,6 @@ struct WitnessFreeFacts<'p, 'a, P> {
     program: &'p P,
     phantom_data: Option<ItemKey>,
     manually_drop: Option<ItemKey>,
-    own_box: Option<ItemKey>,
     adts: &'a CapMap<
         ItemKey,
         (CapVec<AdtParamUse>, bool, CapVec<ItemKey>),
@@ -8320,9 +8309,6 @@ impl<P: FrontEnd> AnalysisFacts for WitnessFreeFacts<'_, '_, P> {
     }
     fn manually_drop(&self) -> Option<ItemKey> {
         self.manually_drop
-    }
-    fn own_box(&self) -> Option<ItemKey> {
-        self.own_box
     }
     fn adt_summary(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {
         self.adts.get(&adt).map(|(uses, has_drop, _)| (uses.as_slice(), *has_drop))
@@ -8400,7 +8386,7 @@ fn cached_witness_free_poly_plan<P: FrontEnd>(
         }
     } else if let Some(text) = program.item_text(callee_row) {
         let lang = LangFacts::load(program)?;
-        let LangFacts { phantom_data, manually_drop, own_box } = lang;
+        let LangFacts { phantom_data, manually_drop } = lang;
 
         // Collect distinct generic ADTs referenced in `sig.inputs` / `sig.output` and populate
         // their immutable `AdtParamUse` summaries via `SharedLazyFront::adt_param_use`.
@@ -8442,7 +8428,7 @@ fn cached_witness_free_poly_plan<P: FrontEnd>(
         };
 
         let wf_facts =
-            WitnessFreeFacts { program, phantom_data, manually_drop, own_box, adts: &adt_entries };
+            WitnessFreeFacts { program, phantom_data, manually_drop, adts: &adt_entries };
 
         let mut raw_plan =
             analyze_witness_free_plan(&sig, f.abi, is_impl_method, text, impl_header, &wf_facts)
@@ -8843,7 +8829,7 @@ fn finish_poly_summary<P: FrontEnd>(
     }
 
     let lang_facts = LangFacts::load(&*program)?;
-    let LangFacts { phantom_data, manually_drop, own_box } = lang_facts;
+    let LangFacts { phantom_data, manually_drop } = lang_facts;
 
     // 2. Collect ONLY generic ADTs (`args != List::EMPTY`, skipping `PhantomData` which is
     //    special-cased in `poly_canon`) reachable from analyzed function signatures, checked
@@ -9010,13 +8996,8 @@ fn finish_poly_summary<P: FrontEnd>(
     let adt_graph =
         analyze_loaded_adts(&*program, adt_drop_flags.as_slice(), &lang_facts, &|| facts.named())?;
 
-    let facts = FrontPolyFacts {
-        program: &*program,
-        phantom_data,
-        manually_drop,
-        own_box,
-        adt_graph: &adt_graph,
-    };
+    let facts =
+        FrontPolyFacts { program: &*program, phantom_data, manually_drop, adt_graph: &adt_graph };
 
     // 4. Analyze each checked body in the BFS closure and run fixed-point propagation.
     let mut analyses = { CapVec::<FnAnalysis>::with_capacity(analyzed_rows.len()) };
@@ -9156,7 +9137,6 @@ struct WitnessFacts<'p, 'a, P> {
 
     phantom_data: Option<ItemKey>,
     manually_drop: Option<ItemKey>,
-    own_box: Option<ItemKey>,
     non_null: Option<ItemKey>,
     drop_trait: Option<ItemKey>,
     adts: &'a CapMap<ItemKey, (CapVec<AdtParamUse>, bool), foldhash::fast::FixedState>,
@@ -9168,9 +9148,6 @@ impl<P: FrontEnd> crate::front2::poly_canon::AnalysisFacts for WitnessFacts<'_, 
     }
     fn manually_drop(&self) -> Option<ItemKey> {
         self.manually_drop
-    }
-    fn own_box(&self) -> Option<ItemKey> {
-        self.own_box
     }
     fn non_null(&self) -> Option<ItemKey> {
         self.non_null
@@ -9359,7 +9336,7 @@ fn prepare_witness_trampoline_plan<P: FrontEnd>(
     }
 
     let lang = LangFacts::load(&*program)?;
-    let LangFacts { phantom_data, manually_drop, own_box } = lang;
+    let LangFacts { phantom_data, manually_drop } = lang;
     let drop_trait = poly_drop_trait(&*program)?;
     let mut adt_keys = CapVec::new();
     {
@@ -9436,7 +9413,6 @@ fn prepare_witness_trampoline_plan<P: FrontEnd>(
             row: i,
             phantom_data,
             manually_drop,
-            own_box,
             non_null: program.lang_named("non_null"),
             drop_trait,
             adts: &adts,
@@ -9500,7 +9476,7 @@ fn prepare_witness_trampoline_plan<P: FrontEnd>(
         // `FromResidual` cleanly monomorphize instead of refusing in LIR lowering).
         if active_witness.iter().any(|a| matches!(a, Some(CanonLevel::WitnessByVal))) {
             let wfacts = WitnessFacts {
-                program: &*program, row: i, phantom_data, manually_drop, own_box,
+                program: &*program, row: i, phantom_data, manually_drop,
                 non_null: program.lang_named("non_null"), drop_trait, adts: &adts,
             };
             let mut check_witness_enums = |tys: blaze_typeck::PTys<'_>, roots: &[PTy], lists: &[List]| -> bool {

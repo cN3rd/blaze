@@ -214,7 +214,7 @@ impl core::fmt::Display for FrontError {
 pub struct Front2<'n, S = &'n Names<'n>> {
     pub names: S,
     pub resolver: crate::resolve::Paths<S>,
-    pub texts: texts::Texts<'n>,
+    pub texts: texts::Texts,
     pub keys: keys::Keys,
     pub index: index::Index<'n>,
     /// The command's frame: what a body's lowering keeps for the command (its local items'

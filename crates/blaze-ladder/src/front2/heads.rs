@@ -4409,8 +4409,6 @@ pub struct Store<'n> {
     /// visible only while its `waiting_const` is in this stack.
     pub(super) active_consts: core::cell::RefCell<Vec<LibKey>>,
     pub fns: Rows<ItemKey, FnHead<'n>>,
-    /// Checked metadata follows the immutable fn row, including across temporary overrides.
-    pub(super) parametric: Rows<usize, super::parametric::ParametricHead>,
     /// Each head's regions (D148), by [`super::head_record::regions_key`]: a fn's made by
     /// [`Store::fn_head`] in the walk that makes its types, or filed from its record.
     pub regions: super::head_record::RegionTable,
@@ -5228,7 +5226,6 @@ impl<'n> Store<'n> {
             provisional_used: core::cell::RefCell::new(Vec::new()),
             active_consts: core::cell::RefCell::new(Vec::new()),
             fns: Rows::new(),
-            parametric: Rows::new(),
             regions: super::head_record::RegionTable::new(),
             region_gaps: Rows::new(),
             container_regions: Rows::new(),
@@ -5316,7 +5313,6 @@ impl<'n> Store<'n> {
             provisional_used,
             active_consts,
             fns,
-            parametric,
             regions,
             region_gaps,
             container_regions,
@@ -5394,7 +5390,6 @@ impl<'n> Store<'n> {
         provisional_used.get_mut().clear();
         active_consts.get_mut().clear();
         fns.clear();
-        parametric.clear();
         regions.clear();
         region_gaps.clear();
         container_regions.clear();
@@ -5991,7 +5986,7 @@ impl<'n> Store<'n> {
         }
         enum DefaultKind {
             Nominal(usize),
-            Record(ItemKey, usize),
+            Record(usize),
         }
         let item_ck = checker_of(item);
         let kind = if let Some(field_idx) = self
@@ -6000,12 +5995,12 @@ impl<'n> Store<'n> {
             .and_then(|ds| ds.iter().position(|d| *d == Some(owner)))
         {
             DefaultKind::Nominal(field_idx)
-        } else if let Some((rk, rec_idx)) = self.field_defaults.iter().find_map(|(&rk, ds)| {
+        } else if let Some((_, rec_idx)) = self.field_defaults.iter().find_map(|(&rk, ds)| {
             (rk != item_ck)
                 .then(|| ds.iter().position(|d| *d == Some(owner)).map(|j| (rk, j)))
                 .flatten()
         }) {
-            DefaultKind::Record(rk, rec_idx)
+            DefaultKind::Record(rec_idx)
         } else {
             return Ok(());
         };
@@ -6090,7 +6085,7 @@ impl<'n> Store<'n> {
                     found = Some((ty_text, value_text));
                 }
             }
-            DefaultKind::Record(_, rec_idx) => {
+            DefaultKind::Record(rec_idx) => {
                 'records: for i in 0..v.types.len() {
                     let Ok(ti) = u32::try_from(i) else { break };
                     let Ok(lf::TypeRef::Record(fields)) = v.ty(lf::TypeId(ti)) else { continue };
@@ -12419,7 +12414,6 @@ impl<'n> Store<'n> {
         }
         parametric.file(
             self,
-            names,
             key,
             FnHead {
                 lib,

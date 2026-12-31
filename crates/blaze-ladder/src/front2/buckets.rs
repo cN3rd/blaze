@@ -55,10 +55,7 @@ mod records;
 #[path = "scoped_traits.rs"]
 pub(crate) mod scoped_traits;
 
-use scoped_traits::{
-    DisciplinePlan, ScopedWitnessTable, TraitDiscipline, WitnessResolution,
-    check_canonical_impl_ownership,
-};
+use scoped_traits::{DisciplinePlan, TraitDiscipline, check_canonical_impl_ownership};
 
 pub use asked::{Ask, BucketRead, INCOHERENT_FACT, UNFILED_LIST};
 pub use records::{
@@ -2129,9 +2126,6 @@ pub struct Buckets {
     /// every crate's impls, as before answers were keyed by what they see.
     whole_program_sight: bool,
     inherent: Rows<(Shape, Name), InherentAnswer>,
-    // Lexical bindings and their answers must never enter a stretch-reused index.
-    witnesses: ScopedWitnessTable,
-    scoped_answers: RefCell<Set<(ItemKey, Shape, Seen), foldhash::fast::FixedState>>,
     index: RefCell<BucketIndex>,
 }
 
@@ -2299,10 +2293,6 @@ impl Buckets {
             sights: OnceCell::new(),
             whole_program_sight: false,
             inherent: Rows::new(),
-            witnesses: ScopedWitnessTable::new(),
-            scoped_answers: RefCell::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(
-                0,
-            ))),
             index: RefCell::new(index),
         }
     }
@@ -2464,52 +2454,9 @@ impl Buckets {
 
     pub fn trait_candidates(&self, trait_: ItemKey, shape: Shape, home: Homes) -> Vec<LibKey> {
         if home.all == Home::Scoped {
-            let mut out = Vec::new();
-            match self.witnesses.resolve(trait_, shape) {
-                WitnessResolution::Resolved(key) => out.push(key),
-                // The gap reports both keys. Never ask the solver to break a tie.
-                WitnessResolution::Ambiguous(..) | WitnessResolution::Missing => {}
-            }
-            return out;
+            return Vec::new();
         }
         self.index().trait_candidates(trait_, shape, home)
-    }
-
-    #[cfg(test)]
-    /// Invalidate only lexical answers. Rust and canonical answers remain valid.
-    pub(crate) fn witnesses_mut(&mut self) -> &mut ScopedWitnessTable {
-        let scoped = self.scoped_answers.get_mut();
-        for asked in scoped.iter() {
-            self.answers.remove(asked);
-        }
-        scoped.clear();
-        &mut self.witnesses
-    }
-
-    #[cfg(test)]
-    /// A named `with` checks its body only on unique selection. The body
-    /// borrows the buckets immutably so it cannot remove the enclosing scope.
-    pub(crate) fn with_named_witness<R>(
-        &mut self,
-        trait_: ItemKey,
-        shape: Shape,
-        name: Name,
-        body: impl FnOnce(&Buckets) -> R,
-    ) -> Result<R, WitnessResolution> {
-        let key = match self.witnesses.resolve_named(trait_, shape, name) {
-            WitnessResolution::Resolved(key) => key,
-            WitnessResolution::Missing => return Err(WitnessResolution::Missing),
-            WitnessResolution::Ambiguous(a, b) => return Err(WitnessResolution::Ambiguous(a, b)),
-        };
-        struct Restore<'a>(&'a mut Buckets);
-        impl Drop for Restore<'_> {
-            fn drop(&mut self) {
-                assert!(self.0.witnesses_mut().pop_scope());
-            }
-        }
-        self.witnesses_mut().with_override(trait_, shape, Some(name), key);
-        let scope = Restore(self);
-        Ok(body(scope.0))
     }
 
     pub fn negative_of(&self, trait_: ItemKey, shape: Shape, home: Homes) -> Vec<LibKey> {
@@ -2518,11 +2465,6 @@ impl Buckets {
 
     pub fn inherent_candidates(&self, shape: Shape, home: Homes) -> Vec<LibKey> {
         self.index().inherent_candidates(shape, home)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn admits(&self, home: Home, krate: usize) -> bool {
-        self.index().admits(home, krate)
     }
 
     pub(crate) fn krate(&self, k: LibKey) -> Option<usize> {
@@ -2535,11 +2477,6 @@ impl Buckets {
 
     pub fn is_unread(&self, k: LibKey) -> bool {
         self.index().is_unread(k)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn is_unsure(&self, k: LibKey) -> bool {
-        self.index().is_unsure(k)
     }
 
     pub fn has_failed(&self, k: LibKey) -> bool {
@@ -3058,14 +2995,6 @@ impl BucketIndex {
         self.unread.contains(&k)
     }
 
-    /// Whether `k` is a candidate of questions it may not answer: unread, or an inherent impl
-    /// whose self type's shape was not read as written (an alias, a qualified path). Such a
-    /// candidate's failed header is a listed gap of the body, not the end of its check.
-    #[cfg(test)]
-    pub(crate) fn is_unsure(&self, k: LibKey) -> bool {
-        self.is_unread(k) || self.inherent_any.contains(&k)
-    }
-
     /// Records an unread candidate whose header failed.
     pub(crate) fn fail(&mut self, k: LibKey, why: Box<str>) {
         if let Err(at) = self.failed.binary_search_by_key(&k, |f| f.0) {
@@ -3100,42 +3029,6 @@ impl BucketIndex {
 }
 
 impl Buckets {
-    #[cfg(test)]
-    /// Answers `trait_` at `shape` from its candidates' headers, which `store` must hold. A
-    /// question is answered once a run, as [`Buckets::answer_inherent`] is: every body that
-    /// reads it reads the first answer, its home and its gap (rule 21: one key, one answer).
-    /// Through `&self`: the answer is a new row ([`Rows`]), so a slice an earlier answer handed
-    /// out stays where it is.
-    ///
-    /// Only the impls of the crates `sight` sees are candidates ([`Seen`]): the answer is
-    /// filed under its `seen`, so a body of core and a body of a crate downstream of it read
-    /// two answers of `u32: PartialEq<_>`, each its own crate's, whichever is asked first.
-    pub(crate) fn answer(
-        &self,
-        store: &Store<'_>,
-        trait_: ItemKey,
-        shape: Shape,
-        home: Homes,
-        sight: Sight<'_>,
-    ) -> Result<(), Unfilled> {
-        let asked = (trait_, shape, sight.seen);
-        if self.answers.contains_key(&asked) {
-            return Ok(());
-        }
-        let candidates = {
-            // The negative impls are candidates too: the solver reads their polarity (a negative
-            // impl decides an auto trait's structural rule and never meets a positive goal).
-            let mut candidates = self.trait_candidates(trait_, shape, home);
-            let ix = self.index();
-            candidates.extend_from_slice(&ix.negative_of(trait_, shape, home));
-            candidates.retain_mut(|k| sight.sees(ix.krate(*k)));
-            candidates.sort_unstable();
-            candidates.dedup();
-            candidates
-        };
-        self.answer_candidates(store, trait_, shape, home, sight, &candidates)
-    }
-
     /// [`Buckets::answer`] reusing the caller's already assembled, sight-filtered, sorted, and
     /// deduplicated candidate list (`check::trait_question`).
     pub(crate) fn answer_candidates(
@@ -3224,11 +3117,6 @@ impl Buckets {
         }
         let answer = TraitAnswer { items: got, fingerprints: fps, failed: first_failed };
         self.answers.insert(asked, answer).map_err(Unfilled::Rows)?;
-        if home.all == Home::Scoped {
-            {
-                self.scoped_answers.borrow_mut().insert(asked);
-            }
-        }
         if used_provisional {
             let list = self.provisional_answers.get_or_init(|| RefCell::new(CapVec::new()));
             let mut list = list.borrow_mut();
@@ -3405,18 +3293,6 @@ impl Buckets {
         shape: Shape,
         seen: Seen,
     ) -> Option<(LibKey, Box<str>)> {
-        if self.scoped_answers.borrow().contains(&(trait_, shape, seen))
-            && self.answers.contains_key(&(trait_, shape, seen))
-        {
-            if let WitnessResolution::Ambiguous(first, second) =
-                self.witnesses.resolve(trait_, shape)
-            {
-                return Some((
-                    first,
-                    format!("ambiguous scoped witnesses {first:x} and {second:x}").into_boxed_str(),
-                ));
-            }
-        }
         let k = self.answers.get(&(trait_, shape, seen))?.failed?;
         self.index().failed_why(k)
     }
@@ -3588,8 +3464,8 @@ mod trait_crates_tests {
 mod discipline_bucket_tests {
     use super::{
         Ask, BucketIndex, Buckets, Filed, HeadError, Home, Homes, Index, ItemKey, Keys, LibKey,
-        Local, Name, NamesSource, Seen, Shape, Sight, Store, UintTy, Unfilled, Want, checker_of,
-        fits, prepare_home, shape_of, trait_crates, trait_home,
+        Local, Name, NamesSource, Seen, Shape, Sight, Store, UintTy, Want, checker_of, fits,
+        prepare_home, shape_of, trait_crates, trait_home,
     };
     use crate::front2::tables::head_tests::{Src, a, world_of};
     use blaze_ids::id::ContentId;
@@ -3769,33 +3645,6 @@ mod discipline_bucket_tests {
     }
 
     #[test]
-    fn lexical_answer_uses_a_real_impl_head_without_filing_global_buckets() {
-        let (names, sized, frame) = world_of(
-            "#![no_std]
-            #[blaze::scoped] pub trait Codec {}
-            pub struct Data;
-            impl Codec for Data {}",
-        );
-        let mut keys = Keys::new_in();
-        let mut store = Store::new(sized, frame);
-        let t = checker_of(item(names, "Codec"));
-        let s = Shape::Adt(checker_of(item(names, "Data")));
-        let mut key = None;
-        names.each_impl(0, &mut |at| key = Some(at.key));
-        let key = crate::must_some(key, "Codec impl");
-        crate::must_ok(store.ensure(names, &mut keys, Want::Impl(key)), "load Codec impl");
-        let mut b = Buckets::lazy_in(names);
-        let home = crate::must_ok(trait_home(names, &keys, &store, t, s), "Codec home");
-        crate::must_ok(b.answer(&store, t, s, home, Sight::PROGRAM), "answer without witness");
-        assert!(crate::must_some(b.impls_of(t, s), "empty impl list").is_empty());
-        b.witnesses_mut().register(t, s, None, key);
-        crate::must_ok(b.answer(&store, t, s, home, Sight::PROGRAM), "answer with witness");
-        assert_eq!(crate::must_some(b.impls_of(t, s), "witness impl"), &[checker_of(key)]);
-        assert_eq!(crate::must_some(b.impl_fingerprints(t, s), "witness fingerprint").len(), 1);
-        assert_eq!(b.crates_asked(), 0);
-    }
-
-    #[test]
     fn filed_remote_impls_never_answer_canonical_or_lexical_queries() {
         let t = ItemKey(13);
         let s = Shape::Foreign(ItemKey(17));
@@ -3812,7 +3661,7 @@ mod discipline_bucket_tests {
             ix.put(key, Filed::Trait(t, Some(s), true), false);
             ix.put(key, Filed::Negative(t, Some(s)), false);
         }
-        let mut b = Buckets::of(ix);
+        let b = Buckets::of(ix);
         let rust = trait_crates(Some(0), s, Local::In(1), (1, false));
         assert_eq!(b.trait_candidates(t, s, rust).as_slice(), &[local, remote, unknown]);
         let law = Homes { local: Local::Owned(1), ..Homes::one(Home::In(1, None)) };
@@ -3822,30 +3671,6 @@ mod discipline_bucket_tests {
         let scoped = Homes::one(Home::Scoped);
         assert!(b.trait_candidates(t, s, scoped).is_empty());
         assert!(b.negative_of(t, s, scoped).is_empty());
-        let json = Name::of("JsonSer");
-        b.witnesses_mut().register(t, s, Some(json), remote);
-        b.witnesses_mut().register(t, s, None, local);
-        let (_, sized, frame) = world_of("#![no_std]");
-        let store = Store::new(sized, frame);
-        crate::must_ok(b.answer(&store, t, s, scoped, Sight::PROGRAM), "answer scoped query");
-        assert!(
-            crate::must_some(b.trait_gap(t, s), "ambiguous witness gap")
-                .1
-                .contains("ambiguous scoped witnesses")
-        );
-        crate::must_ok(
-            b.with_named_witness(t, s, json, |inner| {
-                assert!(inner.impls_of(t, s).is_none());
-                assert!(inner.impl_fingerprints(t, s).is_none());
-                assert_eq!(inner.trait_candidates(t, s, scoped).as_slice(), &[remote]);
-                assert_eq!(
-                    inner.answer(&store, t, s, scoped, Sight::PROGRAM),
-                    Err(Unfilled::Impl(remote))
-                );
-                assert!(inner.scoped_answers.borrow().is_empty());
-            }),
-            "resolve named witness",
-        );
         assert!(b.trait_candidates(t, s, scoped).is_empty());
     }
 }

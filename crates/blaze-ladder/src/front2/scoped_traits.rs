@@ -1,185 +1,7 @@
-//! Trait discipline and lexical witness selection for impl buckets.
+//! Trait discipline and canonical impl ownership.
 
-use hashbrown::HashMap as Map;
-use std::vec::Vec;
+use super::Want;
 
-use super::{ItemKey, LibKey, Name, Shape, Want};
-
-/// The two distinct impl keys are retained for an ambiguity diagnostic.
-#[must_use]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WitnessResolution {
-    Missing,
-    Resolved(LibKey),
-    Ambiguous(LibKey, LibKey),
-}
-
-#[derive(Clone)]
-struct Scope(Map<(ItemKey, Shape, Option<Name>), WitnessResolution, foldhash::fast::FixedState>);
-
-/// A named binding participates in both implicit and explicit lookup. Each
-/// scope records its own result so leaving it restores both lookups together.
-#[derive(Clone)]
-pub(crate) struct ScopedWitnessTable {
-    root: Scope,
-    scopes: Vec<Scope>,
-}
-
-impl Default for ScopedWitnessTable {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ScopedWitnessTable {
-    pub(crate) fn new() -> Self {
-        Self {
-            root: Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
-            scopes: Vec::new(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn push_scope(&mut self) {
-        {
-            self.scopes.push(Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
-        }
-    }
-
-    #[cfg(test)]
-    /// Returns false if there is no scope to leave.
-    pub(crate) fn pop_scope(&mut self) -> bool {
-        self.scopes.pop().is_some()
-    }
-
-    #[cfg(test)]
-    /// Registering the same impl again, including under another name, does
-    /// not introduce a second candidate for implicit lookup.
-    pub(crate) fn register(
-        &mut self,
-        trait_: ItemKey,
-        shape: Shape,
-        name: Option<Name>,
-        key: LibKey,
-    ) {
-        let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
-        {
-            for selector in core::iter::once(None).chain(name.map(Some)) {
-                let entry = scope
-                    .0
-                    .entry((trait_, shape, selector))
-                    .or_insert(WitnessResolution::Resolved(key));
-                if let WitnessResolution::Resolved(first) = *entry {
-                    if first != key {
-                        *entry = WitnessResolution::Ambiguous(first, key);
-                    }
-                }
-            }
-        }
-    }
-
-    #[cfg(test)]
-    /// Enter a child scope with one binding. Popping it restores the parent.
-    pub(crate) fn with_override(
-        &mut self,
-        trait_: ItemKey,
-        shape: Shape,
-        name: Option<Name>,
-        key: LibKey,
-    ) {
-        self.push_scope();
-        self.register(trait_, shape, name, key);
-    }
-
-    pub(crate) fn resolve(&self, trait_: ItemKey, shape: Shape) -> WitnessResolution {
-        self.lookup(trait_, shape, None)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn resolve_named(
-        &self,
-        trait_: ItemKey,
-        shape: Shape,
-        name: Name,
-    ) -> WitnessResolution {
-        self.lookup(trait_, shape, Some(name))
-    }
-
-    fn lookup(&self, trait_: ItemKey, shape: Shape, name: Option<Name>) -> WitnessResolution {
-        self.scopes
-            .iter()
-            .rev()
-            .chain(core::iter::once(&self.root))
-            .find_map(|scope| scope.0.get(&(trait_, shape, name)).copied())
-            .unwrap_or(WitnessResolution::Missing)
-    }
-}
-
-#[cfg(test)]
-mod witness_tests {
-    use super::{
-        ItemKey, LibKey, Name, ScopedWitnessTable, Shape,
-        WitnessResolution::{Ambiguous, Missing, Resolved},
-    };
-    use blaze_ids::id::ContentId;
-
-    #[test]
-    fn named_siblings_require_selection_and_nested_overrides_restore_ambiguity() {
-        let codec = ItemKey(1);
-        let foreign = Shape::Foreign(ItemKey(2));
-        let json = Name::of("JsonSer");
-        let cbor = Name::of("CborSer");
-        let a = LibKey(ContentId([3; 32]));
-        let b = LibKey(ContentId([4; 32]));
-        let mut outer = ScopedWitnessTable::default();
-        assert_eq!(outer.resolve(codec, foreign), Missing);
-        outer.register(codec, foreign, Some(json), a);
-        outer.register(codec, foreign, None, a);
-        assert_eq!(outer.resolve(codec, foreign), Resolved(a));
-        outer.register(codec, foreign, Some(cbor), b);
-        assert_eq!(outer.resolve(codec, foreign), Ambiguous(a, b));
-        assert_eq!(outer.resolve_named(codec, foreign, json), Resolved(a));
-        assert_eq!(outer.resolve_named(codec, foreign, cbor), Resolved(b));
-        assert_eq!(outer.resolve_named(codec, foreign, Name::of("Other")), Missing);
-        assert_eq!(outer.resolve(ItemKey(5), foreign), Missing);
-        assert_eq!(outer.resolve(codec, Shape::Bool), Missing);
-
-        let mut inner = outer.clone();
-        inner.with_override(codec, foreign, None, b);
-        assert_eq!(inner.resolve(codec, foreign), Resolved(b));
-        assert_eq!(outer.resolve(codec, foreign), Ambiguous(a, b));
-        inner.push_scope();
-        inner.register(codec, foreign, Some(cbor), a);
-        assert_eq!(inner.resolve(codec, foreign), Resolved(a));
-        assert_eq!(inner.resolve_named(codec, foreign, cbor), Resolved(a));
-        assert!(inner.pop_scope());
-        assert_eq!(inner.resolve_named(codec, foreign, cbor), Resolved(b));
-        assert_eq!(inner.resolve(codec, foreign), Resolved(b));
-        assert!(inner.pop_scope());
-        assert_eq!(inner.resolve(codec, foreign), Ambiguous(a, b));
-        assert!(!inner.pop_scope());
-    }
-
-    #[test]
-    fn same_name_and_anonymous_siblings_are_both_ambiguous() {
-        let t = ItemKey(8);
-        let s = Shape::Adt(ItemKey(9));
-        let a = LibKey(ContentId([10; 32]));
-        let b = LibKey(ContentId([11; 32]));
-        let name = Name::of("Order");
-        let mut table = ScopedWitnessTable::default();
-        table.register(t, s, None, a);
-        table.register(t, s, None, b);
-        assert_eq!(table.resolve(t, s), Ambiguous(a, b));
-        table.push_scope();
-        table.register(t, s, Some(name), b);
-        table.register(t, s, Some(name), a);
-        assert_eq!(table.resolve_named(t, s, name), Ambiguous(b, a));
-        assert_eq!(table.resolve(t, s), Ambiguous(b, a));
-    }
-}
-
-/// Only explicit trait declaration attributes change Rust coherence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TraitDiscipline {
     GlobalRust,
@@ -208,14 +30,11 @@ impl ConflictingAttributes {
     }
 }
 
-/// Names are diagnostic hints only. A user-defined Ord can be scoped and
-/// an unmarked core::cmp::Ord keeps Rust's existing implementations.
 pub(crate) fn is_builtin_canonical(name: &str) -> bool {
     matches!(name, "Eq" | "Ord" | "Hash" | "Copy" | "Send" | "Sync" | "Drop" | "DropWith")
 }
 
 impl TraitDiscipline {
-    /// Fold one cfg-expanded ZIR attribute path, never arbitrary item text.
     pub(crate) fn attribute(self, path: &str) -> Result<Self, ConflictingAttributes> {
         let lexed = parser::LexedStr::new(parser::Edition::Edition2024, path);
         let mut tokens =
@@ -248,8 +67,6 @@ pub(crate) enum OwnershipError {
     Remote { owner: usize, defining: usize },
 }
 
-/// Reflection expands at the type declaration. The expansion's crate is
-/// authoritative, so a foreign impl cannot claim an exemption by annotation.
 pub(crate) fn check_canonical_impl_ownership(
     owner: usize,
     defining: Option<usize>,

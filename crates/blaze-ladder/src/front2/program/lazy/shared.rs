@@ -943,6 +943,7 @@ impl SharedVerifiedTexts {
         Self { entries: ShardedMap::new("lazy.shared.verified_texts", cap) }
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
@@ -1362,6 +1363,7 @@ impl SharedLazyFront {
         Some(HeadHit { bytes: hit, imports: Some(&self.imports) })
     }
 
+    #[cfg(test)]
     fn probe_head(
         &self,
         key: &[u8; WANT_BYTES],
@@ -1908,6 +1910,7 @@ impl SharedLazyFront {
     /// Borrow of the 64-shard bounded [`SharedVerifiedTexts`] cache implementing
     /// [`VerifiedTextCache`].
     #[inline]
+    #[cfg(test)]
     pub(crate) fn verified_texts(&self) -> &SharedVerifiedTexts {
         &self.verified_texts
     }

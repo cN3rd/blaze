@@ -162,18 +162,6 @@ impl OwnedRecorder {
         self.offered.get()
     }
 
-    #[cfg(test)]
-    /// How many owners it keeps.
-    pub(crate) fn owners(&self) -> usize {
-        self.slots.borrow().len()
-    }
-
-    #[cfg(test)]
-    /// Whether `cell` owns a read (was entered and read something, or was entered at all).
-    pub(crate) fn has(&self, cell: Want) -> bool {
-        self.by_owner.borrow().contains_key(&want_bytes(cell))
-    }
-
     /// The recorder's own refusal, if any ([`OwnedError`]).
     pub fn broken(&self) -> Option<OwnedError> {
         self.broken.get()

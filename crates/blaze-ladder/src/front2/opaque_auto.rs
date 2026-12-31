@@ -322,7 +322,7 @@ impl<'a> HiddenTable<'a> {
                         match exacts.and_then(|x| x.of(e)) {
                             Some(BlockInterior::Exact(parts)) => InteriorRoots::Flow(parts),
                             // Flow refused or was unavailable for the async closure's coroutine.
-                            Some(BlockInterior::Refused(_)) | None => InteriorRoots::Superset,
+                            Some(BlockInterior::Refused) | None => InteriorRoots::Superset,
                         }
                     }
                     // Flow currently takes its captures from the same binding rows.

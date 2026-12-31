@@ -1820,7 +1820,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             r,
         )? {
             super::const_enum::Term::Is(value) => return Ok(value),
-            super::const_enum::Term::OtherEnum(_) => {
+            super::const_enum::Term::OtherEnum => {
                 return Err(program(
                     format!(
                         "mismatched types: the const argument `{text}` is a variant of another enum than its parameter's type"
