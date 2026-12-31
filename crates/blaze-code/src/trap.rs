@@ -172,11 +172,6 @@ pub const fn brk(word: u32) -> Option<u32> {
     if word & 0xffe0_001f == 0xd420_0000 { Some((word >> 5) & 0xffff) } else { None }
 }
 
-/// Whether `word` is `blr xN`.
-pub const fn is_blr(word: u32) -> bool {
-    word & 0xffff_fc1f == 0xd63f_0000
-}
-
 /// Whether `bytes` starts with an x86-64 `ud2` trap instruction (`0x0f 0x0b`).
 pub fn is_ud2(bytes: &[u8]) -> bool {
     matches!(bytes, [0x0f, 0x0b, ..])
@@ -198,7 +193,7 @@ pub struct TrapAt {
 mod tests {
     use super::{
         ABORT, ASYNC_RESUMED, BAD_ROW, DIV_OVERFLOW, DIV_ZERO, KEY_CREATE_FAILED, NO_MEMORY,
-        NO_STATE, OUT_OF_FUEL, Reason, SET_FAILED, UNREACHABLE, brk, is_blr, is_ud2,
+        NO_STATE, OUT_OF_FUEL, Reason, SET_FAILED, UNREACHABLE, brk, is_ud2,
     };
 
     #[test]
@@ -255,8 +250,6 @@ mod tests {
         // `ret` and `nop` are no traps.
         assert_eq!(brk(0xd65f_03c0), None);
         assert_eq!(brk(0xd503_201f), None);
-        assert!(is_blr(0xd63f_0200), "blr x16");
-        assert!(!is_blr(0xd65f_03c0), "ret is no call");
         assert!(is_ud2(&[0x0f, 0x0b, 0x90]), "ud2");
         assert!(!is_ud2(&[0x90, 0xc3]), "nop; ret is no ud2");
     }
