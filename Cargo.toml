@@ -257,6 +257,7 @@ blaze-tokens = { path = "crates/blaze-tokens" }
 blaze-tool-rt = { path = "crates/blaze-tool-rt" }
 blaze-toolchain = { path = "crates/blaze-toolchain" }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+annotate-snippets = "0.12.18"
 blaze-ty = { path = "crates/blaze-ty" }
 blaze-typeck = { path = "crates/blaze-typeck", features = ["machine-check", "typed-lints", "regex"] }
 unicode-ident = "1.0.27"

@@ -1,8 +1,7 @@
-error  a bare `as` cast to an integer
-   ╭─ src/fold.rs:34:18
- 2 │ pub fn fold(rows: &[Row]) -> Total {
-   ⋮
+error[lint:casts]: a bare `as` cast to an integer
+   ╭▸ src/fold.rs:34:18
+   │
+ 1 │ /// Folds the rows.
+   ┆
 34 │     total.finish(rows.len() as u64)
-   │                  ^^^^^^^^^^^^^^^^^
-   │                  ╰─ use `u64::try_from`
-   ╰─ blaze explain lint:casts
+   ╰╴                 ━━━━━━━━━━━━━━━━━ use `u64::try_from`

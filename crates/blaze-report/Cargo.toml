@@ -14,6 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+annotate-snippets.workspace = true
 # A report's typed JSON (`json`, `json_message`).
 serde_json.workspace = true
 serde.workspace = true
@@ -22,8 +23,6 @@ const-hex.workspace = true
 toml_edit.workspace = true
 unicode-width.workspace = true
 unicode-segmentation.workspace = true
-rustc_lexer.workspace = true
-# The frame's highlighting uses the workspace lexer.
 
 [dev-dependencies]
 blaze-json-check.workspace = true

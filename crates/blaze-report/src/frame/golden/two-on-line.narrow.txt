@@ -1,9 +1,16 @@
-[0;1;33mwarning  [0ma bare [0;2m`[0;1mas[0;2m` [0mcast to an integer
-[0;1;31merror  [0;2m`[0;1mv.len() as u32[0;2m` [0mcan lose bits
-  [0;2m,- [0msrc/pick.rs[0;2m:2:17[0m
-[0;2m1 | fn pick(v: Vec<u8>) -> u8 {[0m
-[0;2m2 | ...[0mlet first [0;2m= [0;1mv[0] as u32 [0;2m+ [0;1mv.le[0;2m...[0m
-  [0;2m|                [0;33m^^^^^^^^^^^   [0;31m^^^^[0m
-  [0;2m|        [0;31mtruncates past 4 GiB [0;2m-'[0m
-  [0;2m|                `- [0;33muse `u32::from`[0m
-  [0;2m`- blaze explain lint:casts[0m
+[1m[33mwarning[lint:casts][0m[1m: a bare `as` cast to[0m
+[1m an integer[0m
+ [1m[94m--> [0msrc/pick.rs:2:17
+  [1m[94m|[0m
+[1m[94m1[0m [1m[94m|[0m [1m[94m...[0m: Vec<u8>) -> u8 {
+[1m[94m2[0m [1m[94m|[0m [1m[94m...[0mirst = v[0] as u32 + v.len() a[1m[94m...[0m
+  [1m[94m|[0m           [1m[33m^^^^^^^^^^^[0m [1m[33muse `u32::from[0m
+[1m[33m`[0m
+[1m[91merror[lint:truncate][0m[1m: `v.len() as u32` c[0m
+[1man lose bits[0m
+ [1m[94m--> [0msrc/pick.rs:2:31
+  [1m[94m|[0m
+[1m[94m1[0m [1m[94m|[0m [1m[94m...[0mu8 {
+[1m[94m2[0m [1m[94m|[0m [1m[94m...[0m u32 + v.len() as u32;
+  [1m[94m|[0m           [1m[91m^^^^^^^^^^^^^^[0m [1m[91mtruncates p[0m
+[1m[91mast 4 GiB[0m

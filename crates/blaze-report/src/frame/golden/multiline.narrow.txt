@@ -1,11 +1,15 @@
-[0;1;31merror  [0man [0;2m`[0;1masync[0;2m` [0mblock is not supported
-       by this build of blaze yet
-  [0;2m,- [0msrc/run.rs[0;2m:2:22[0m
-[0;2m1 | fn run() {[0m
-[0;2m2 |     [0mlet task [0;2m= [0mspawn[0;2m([0;1masync {[0m
-  [0;2m|                      [0;31m^^^^^^^[0m
-  [0;2m:[0m
-[0;2m8 |     [0;1m}[0;2m);[0m
-  [0;2m|     [0;31m^[0m
-  [0;2m|     `- [0;31mthis block[0m
-  [0;2m`- blaze explain ladder:async[0m
+[1m[91merror[ladder:async][0m[1m: an `async` block is[0m
+[1m not supported by this build of blaze ye[0m
+[1mt[0m
+ [1m[94m--> [0msrc/run.rs:2:22
+  [1m[94m|[0m
+[1m[94m1[0m [1m[94m|[0m   fn run() {
+[1m[94m2[0m [1m[94m|[0m       let task = spawn(async {
+  [1m[94m|[0m [1m[91m ______________________^[0m
+[1m[94m3[0m [1m[94m|[0m [1m[91m|[0m         let a = fetch().await;
+[1m[94m4[0m [1m[94m|[0m [1m[91m|[0m         let b = parse(a);
+[1m[94m5[0m [1m[94m|[0m [1m[91m|[0m         let c = check(b);
+[1m[94m6[0m [1m[94m|[0m [1m[91m|[0m         let d = store(c);
+[1m[94m7[0m [1m[94m|[0m [1m[91m|[0m         d
+[1m[94m8[0m [1m[94m|[0m [1m[91m|[0m     });
+  [1m[94m|[0m [1m[91m|_____^[0m [1m[91mthis block[0m

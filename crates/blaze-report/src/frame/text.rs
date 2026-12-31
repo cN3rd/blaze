@@ -1,14 +1,10 @@
-//! Text as the terminal will draw it: source bytes and messages cut into [`Cell`]s of known
-//! width, every byte that could act on the terminal turned into a visible symbol first
-//! ([`escape`]), and the [`Pen`] that writes lines of cells with as few SGR sequences as the
-//! styles need while counting the columns it fills.
+//! Safe text and the terminal pen for messages, fix-option boxes and closing summaries.
 
 use std::fmt::Write;
 use std::string::String;
 use std::vec::Vec;
 
 use super::{Caps, Colour, Form, frame_size, index_of};
-use crate::frame::lex::Class;
 
 /// How a cell is underlined.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -55,20 +51,9 @@ impl Style {
     }
 }
 
-/// How a cell stands in a fix's preview.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Diff {
-    Same,
-    Removed,
-    Inserted,
-}
-
-/// What a cell is marked by: nothing, a secondary span, or a finding of a level. Ordered by
-/// strength: where two marks cover one cell, the stronger is drawn.
+/// Severity ink for messages and closing summaries.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum Ink {
-    None,
-    Secondary,
     Note,
     Warning,
     Error,
@@ -78,59 +63,12 @@ impl Ink {
     /// Its colour in the terminal's palette: red, yellow, cyan, and blue for the quieter one.
     pub(crate) const fn colour(self) -> Option<u8> {
         match self {
-            Ink::None => None,
-            Ink::Secondary => Some(4),
             Ink::Note => Some(6),
             Ink::Warning => Some(3),
             Ink::Error => Some(1),
         }
     }
 }
-
-/// What a cell draws.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Show<'t> {
-    /// Text that is safe as it is: a grapheme cluster of the source or a message.
-    Str(&'t str),
-    /// Spaces: an expanded tab, or the one cell past a line's end a mark at its end takes.
-    Spaces(u8),
-    /// A visible stand-in for a byte or character that would act on the terminal.
-    Esc([u8; 12], u8),
-}
-
-/// One cell of a line: what it draws, where it starts (in the line's columns), how wide it is,
-/// and the source byte it stands for (`u32::MAX` for text that is no source byte).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Cell<'t> {
-    pub(crate) byte: u32,
-    pub(crate) col: u32,
-    pub(crate) width: u32,
-    pub(crate) show: Show<'t>,
-    pub(crate) class: Class,
-    pub(crate) diff: Diff,
-    pub(crate) ink: Ink,
-}
-
-impl Cell<'_> {
-    pub(crate) fn text(&self) -> &str {
-        match &self.show {
-            Show::Str(s) => s,
-            Show::Spaces(n) => "        ".get(..usize::from(*n)).unwrap_or("        "),
-            Show::Esc(bytes, len) => escape_text(bytes, *len),
-        }
-    }
-
-    pub(crate) fn is_space(&self) -> bool {
-        match self.show {
-            Show::Str(s) => s.bytes().all(|b| b == b' '),
-            Show::Spaces(_) => true,
-            Show::Esc(..) => false,
-        }
-    }
-}
-
-/// Columns a tab advances to the next multiple of.
-pub(crate) const TAB: u32 = 4;
 
 /// Whether `c` is drawn as a stand-in: C0 and C1 controls, DEL, the bidirectional controls
 /// (a file that reorders what it shows, "Trojan Source") and the line and paragraph
@@ -196,93 +134,16 @@ pub(crate) fn escape(c: char, unicode: bool) -> ([u8; 12], u8, u32) {
 }
 
 fn escape_text(bytes: &[u8; 12], len: u8) -> &str {
-    match bytes.get(..usize::from(len)) {
-        Some(text) => core::str::from_utf8(text).unwrap_or("?"),
-        None => "?",
-    }
+    bytes.get(..usize::from(len)).and_then(|text| core::str::from_utf8(text).ok()).unwrap_or("?")
 }
 
-/// `\xNN` for a byte that is not UTF-8.
 fn upper_byte(byte: u8) -> [u8; 2] {
     let mut digits = [0u8; 2];
     const_hex::encode_to_slice_upper([byte], &mut digits).expect("one byte takes two hex digits");
     digits
 }
 
-pub(crate) fn escape_byte(byte: u8) -> ([u8; 12], u8, u32) {
-    let [high, low] = upper_byte(byte);
-    ([b'\\', b'x', high, low, 0, 0, 0, 0, 0, 0, 0, 0], 4, 4)
-}
-
-/// Cells for `bytes` (source text starting at file byte `base`, or a message when `base` is
-/// `u32::MAX`), appended to `cells`, columns counted on from `col`: tabs expanded, grapheme
-/// clusters one cell each at their display width, everything [`needs_escape`] names and every
-/// byte that is not UTF-8 a stand-in. Returns the column after the last cell.
-pub(crate) fn push_cells<'t>(
-    cells: &mut Vec<Cell<'t>>,
-    bytes: &'t [u8],
-    base: u32,
-    mut col: u32,
-    class_of: &dyn Fn(u32) -> Class,
-    diff: Diff,
-    unicode: bool,
-) -> u32 {
-    let at_byte = |offset: usize| base.saturating_add(frame_size(offset));
-    let push = |cells: &mut Vec<Cell<'t>>,
-                col: &mut u32,
-                byte: u32,
-                show: Show<'t>,
-                width: u32,
-                class: Class| {
-        cells.push(Cell { byte, col: *col, width, show, class, diff, ink: Ink::None });
-        *col = col.saturating_add(width);
-    };
-    let mut offset = 0;
-    for chunk in bytes.utf8_chunks() {
-        for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(chunk.valid(), false) {
-            let byte = at_byte(offset);
-            let class = class_of(byte);
-            if cluster.chars().any(|c| c == '\t' || needs_escape(c)) {
-                // Split: each character its own cell, so a control inside a cluster is seen.
-                for (inner, c) in cluster.char_indices() {
-                    let byte = at_byte(offset + inner);
-                    if c == '\t' {
-                        let width = TAB - col % TAB;
-                        push(
-                            cells,
-                            &mut col,
-                            byte,
-                            Show::Spaces(u8::try_from(width).unwrap_or(u8::MAX)),
-                            width,
-                            class,
-                        );
-                    } else if needs_escape(c) {
-                        let (buf, len, width) = escape(c, unicode);
-                        push(cells, &mut col, byte, Show::Esc(buf, len), width, Class::Escape);
-                    } else {
-                        let Some(text) = cluster.get(inner..inner + c.len_utf8()) else {
-                            return col;
-                        };
-                        let width = frame_size(unicode_width::UnicodeWidthStr::width(text));
-                        push(cells, &mut col, byte, Show::Str(text), width, class);
-                    }
-                }
-            } else {
-                let width = frame_size(unicode_width::UnicodeWidthStr::width(cluster));
-                push(cells, &mut col, byte, Show::Str(cluster), width, class);
-            }
-            offset += cluster.len();
-        }
-        for &byte in chunk.invalid() {
-            let (buf, len, width) = escape_byte(byte);
-            push(cells, &mut col, at_byte(offset), Show::Esc(buf, len), width, Class::Escape);
-            offset += 1;
-        }
-    }
-    col
-}
-
-/// The width `text` takes once drawn safely: what [`push_cells`] would make of it.
+/// The width `text` takes once drawn safely.
 pub(crate) fn safe_width(text: &str, unicode: bool) -> u32 {
     let mut width = 0u32;
     for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {

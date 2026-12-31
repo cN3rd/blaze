@@ -1,10 +1,14 @@
-error  an `async` block is not supported by this build of blaze yet
-  ╭─ src/run.rs:2:22
-1 │ fn run() {
-2 │     let task = spawn(async {
-  │                      ^^^^^^^
-  ⋮
-8 │     });
-  │     ^
-  │     ╰─ this block
-  ╰─ blaze explain ladder:async
+error[ladder:async]: an `async` block is not supported by this build of blaze ye
+t
+  ╭▸ src/run.rs:2:22
+  │
+1 │   fn run() {
+2 │       let task = spawn(async {
+  │ ┏━━━━━━━━━━━━━━━━━━━━━━┛
+3 │ ┃         let a = fetch().await;
+4 │ ┃         let b = parse(a);
+5 │ ┃         let c = check(b);
+6 │ ┃         let d = store(c);
+7 │ ┃         d
+8 │ ┃     });
+  ╰╴┗━━━━━┛ this block

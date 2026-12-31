@@ -1,13 +1,10 @@
-[0;1;31merror  [0;2m`[0;1mv[0;2m` [0mis changed while [0;2m`[0;1mfirst[0;2m` [0mstill borrows it
-  [0;2m╭─ [0msrc/last.rs[0;2m:3:5[0m
-[0;2m1 │ fn last(mut v: Vec<u8>) -> u8 {[0m
-[0;2m2 │     [0mlet first [0;2m= &[0mv[0;2m[0];[0m
-  [0;2m│                 -----[0m
-  [0;2m│                 ╰─ [0mborrowed here
-[0;2m3 │     [0;1mv.push(1)[0;2m;[0m
-  [0;2m│     [0;31m^^^^^^^^^[0m
-  [0;2m│     ╰─ [0;31mchanged here[0m
-[0;2m4 │     *[0mfirst
-  [0;2m│     ------[0m
-  [0;2m│     ╰─ [0mand used here
-  [0;2m╰─ blaze explain borrow:mut-while-shared[0m
+[1m[91merror[borrow:mut-while-shared][0m[1m: `v` is changed while `first` still borrows it[0m
+ [1m[94m ╭▸ [0msrc/last.rs:3:5
+  [1m[94m│[0m
+[1m[94m1[0m [1m[94m│[0m fn last(mut v: Vec<u8>) -> u8 {
+[1m[94m2[0m [1m[94m│[0m     let first = &v[0];
+  [1m[94m│[0m                 [1m[94m─────[0m [1m[94mborrowed here[0m
+[1m[94m3[0m [1m[94m│[0m     v.push(1);
+  [1m[94m│[0m     [1m[91m━━━━━━━━━[0m [1m[91mchanged here[0m
+[1m[94m4[0m [1m[94m│[0m     *first
+  [1m[94m╰╴[0m    [1m[94m──────[0m [1m[94mand used here[0m

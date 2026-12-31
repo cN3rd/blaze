@@ -1,9 +1,18 @@
-[0;1;31merror  [0mthe [0;2m`[0;1m?[0;2m` [0moperator is not supported
-       by this build of blaze yet
-  [0;2m,- [0msrc/main.rs[0;2m:2:18[0m
-[0;2m1 | fn main(cx: &Cx, io: Io) -> Resul...[0m
-[0;2m2 |     [0mio[0;2m.[0mneed_out[0;2m()[0;1m?[0;2m.[0mline[0;2m([0mcx[0;2m, "Hell...[0m
-  [0;2m|                  [0;31m^[0m
-  [0;2m| `- [0;31mthis build of blaze cannot run[0m
-  [0;2m|    [0;31mthis yet[0m
-  [0;2m`- blaze explain not-supported-yet[0m
+[1m[91merror[not-supported-yet][0m[1m: the `?` operat[0m
+[1mor is not supported by this build of bla[0m
+[1mze yet[0m
+ [1m[94m--> [0msrc/main.rs:2:18
+  [1m[94m|[0m
+[1m[94m1[0m [1m[94m|[0m [1m[94m...[0mn(cx: &Cx, io: Io) -> Result<([1m[94m...[0m
+[1m[94m2[0m [1m[94m|[0m [1m[94m...[0m.need_out()?.line(cx, "Hello, [1m[94m...[0m
+  [1m[94m|[0m               [1m[91m^[0m [1m[91mthis build of blaze [0m
+[1m[91mcannot run this yet[0m
+[1m[91merror[not-supported-yet][0m[1m: the `?` operat[0m
+[1mor is not supported by this build of bla[0m
+[1mze yet[0m
+ [1m[94m--> [0msrc/main.rs:2:45
+  [1m[94m|[0m
+[1m[94m1[0m [1m[94m|[0m [1m[94m...[0mt<(), Error> {
+[1m[94m2[0m [1m[94m|[0m [1m[94m...[0mo, world!")?;
+  [1m[94m|[0m               [1m[91m^[0m [1m[91mthis build of blaze [0m
+[1m[91mcannot run this yet[0m

@@ -1,44 +1,9 @@
-//! Findings drawn on the code, as an editor's inline view draws them, in the terminal.
-//!
-//! ```text
-//! error  this build of blaze cannot read the dependency `bstd` yet
-//!   ╭─ Cargo.toml:7:1
-//! 6 │ [dependencies]
-//! 7 │ bstd = { package = "blaze-std", path = "/Volumes/Projects/blaze-macbuild-1…
-//!   │ ╰─ nothing this package gets from it is checked
-//!   ╰─ blaze explain dependency-not-read
-//! ```
-//!
-//! One loud thing a finding: its span. Three levels of emphasis only: the span loud (bold, the
-//! severity's underline); the severity word, the message and the label medium; all else quiet
-//! (context, punctuation, the gutter, the rule, the closing line's facts). The severity's
-//! colour (error red, warning yellow, note cyan) is in exactly three places: the word, the
-//! underline, the label; no syntax role takes red, yellow or cyan. Code carries its structure
-//! by brightness: a context line is dim, one tone; on the span's line names, keys and keywords
-//! are the normal ink, punctuation and comments dim, literals one soft tint ([`tint`]).
-//!
-//! What is shown: the header line of the innermost item enclosing the span (a `fn`'s first
-//! line, a TOML table's `[name]`), a skipped line between shown dim, more than one a `⋮`; the
-//! span's line (a span over lines: its first and last); nothing below. The label hangs under
-//! the span on a row of its own, `╰─ label` to the right or `label ─╯` to the left. A long line
-//! is windowed around the span with `…`, tabs expanded, every width a display width, and no
-//! row wider than [`Caps::width`]. Without colour or curly underlines the span is marked by a
-//! row of `^` (a secondary span's by `-`). Findings close together in one file share a frame.
-//! A fix is drawn under the code (removed text dim and struck through, inserted text green).
-//!
-//! [`Caps`] says what the terminal can do; [`detect`] builds it from what the caller read
-//! (the variables, whether the stream is a terminal, its width, a `--color` choice) and
-//! nothing here reads anything itself. Off a terminal the form is [`Form::Lines`]:
-//! `path:line:col: level[rule]: message`, one line a finding and no escape at all.
-//!
-//! Source text and messages are data: a control character, an escape sequence, a byte that is
-//! not UTF-8 or a bidirectional control in what is shown is drawn as a visible stand-in and
-//! never reaches the terminal as itself.
-//!
-//! [`render`] is a pure function of its input and `Caps`: deterministic (rule 25), without recursion.
+//! Findings in source: `annotate-snippets` draws checked spans and patches in terminal frames;
+//! plain lines and fix-option boxes retain their own presentation. No renderer reads the
+//! environment. Untrusted text is escaped before it reaches terminal output.
 
-mod draw;
-pub(crate) mod lex;
+mod annotated;
+mod callout;
 pub mod plain;
 #[cfg(test)]
 mod plain_tests;
@@ -532,7 +497,7 @@ fn render_checked(out: &mut dyn Output, input: &Input<'_>, caps: Caps) {
                 }
             }
         }
-        Form::Frames => draw::frames(out, input, &order, caps),
+        Form::Frames => annotated::frames(out, input, &order, caps),
     }
     drop(order);
 }
@@ -1217,5 +1182,5 @@ pub(crate) fn fix_box_into(out: &mut dyn Output, fix: &FixBox<'_>, caps: Caps) {
         }
         return;
     }
-    draw::fix_callout(out, fix, caps);
+    callout::fix_callout(out, fix, caps);
 }
