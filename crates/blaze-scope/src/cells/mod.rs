@@ -5238,10 +5238,6 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         found.and_then(|(i, _)| ItemId::try_from(i).ok())
     }
 
-    /// An R6 error is reported for import `index` of fragment `frag` (keyed as in `outcome`).
-    pub(crate) fn import_has_r6(&self, frag: ItemKey, index: u32) -> bool {
-        self.import_at(frag, index).map_or(false, |i| self.r6.contains_key(&i))
-    }
 
     /// A call's outcome, by its key.
     pub(crate) fn call_outcome(&self, call: ItemKey) -> Option<Outcome> {
