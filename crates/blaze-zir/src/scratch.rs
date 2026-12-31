@@ -6,12 +6,6 @@ pub(crate) fn try_reserved<T>(capacity: usize) -> Result<Vec<T>, TryReserveError
     Ok(values)
 }
 
-pub(crate) fn try_copy<T: Copy>(slice: &[T]) -> Result<Vec<T>, TryReserveError> {
-    let mut values = try_reserved(slice.len())?;
-    values.extend_from_slice(slice);
-    Ok(values)
-}
-
 pub(crate) fn try_extend<T: Copy>(out: &mut Vec<T>, slice: &[T]) -> Result<(), TryReserveError> {
     out.try_reserve(slice.len())?;
     out.extend_from_slice(slice);

@@ -93,28 +93,6 @@ mod asm_arch;
 /// Where a body-local `macro_rules!` template's locals and labels resolve: at its definition.
 mod def_site;
 
-/// Runtime capability spellings shared by row diagnostics and signature decoding.
-pub enum CapabilityWord {
-    Alloc,
-    Fs,
-    Net,
-}
-
-impl CapabilityWord {
-    pub fn parse(raw: &str) -> Option<Self> {
-        let word = raw.strip_prefix("r#").unwrap_or(raw);
-        if word.eq_ignore_ascii_case("alloc") {
-            Some(Self::Alloc)
-        } else if word.eq_ignore_ascii_case("fs") {
-            Some(Self::Fs)
-        } else if word.eq_ignore_ascii_case("net") {
-            Some(Self::Net)
-        } else {
-            None
-        }
-    }
-}
-
 /// Parses the parenthesized arguments of `#[blaze::cost(..)]` on a loop expression:
 /// `bounded`, `amortized`, or `reset`, each optionally followed by `= "non-empty reason"`.
 fn parse_loop_cost(args: &str) -> LoopCost {
