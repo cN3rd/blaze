@@ -30,8 +30,6 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
-#[cfg(test)]
-use crate::Plant;
 use crate::guarded::GuardedVec;
 use crate::tier::Callee;
 use crate::{CodeId, InstanceKey};
@@ -99,7 +97,7 @@ pub fn offer(
     graph: &dyn Graph,
     bound: OfferBound,
 ) -> Result<GuardedVec<Callee>, OfferError> {
-    offer_inner(root, graph, bound, false)
+    offer_inner(root, graph, bound)
 }
 
 /// A candidate in the heap: the instance an edge reached, the edge's heat, its body, and the
@@ -125,24 +123,10 @@ fn before(a: &Candidate, b: &Candidate) -> bool {
     order == Ordering::Less
 }
 
-/// [`offer`] with a safeguard taken out for the tests' planted-bug control:
-/// [`Plant::IgnoreTotal`] takes a body whatever the running total.
-#[cfg(test)]
-pub(crate) fn offer_planted(
-    root: InstanceKey,
-    graph: &dyn Graph,
-    bound: OfferBound,
-
-    plant: Plant,
-) -> Result<GuardedVec<Callee>, OfferError> {
-    offer_inner(root, graph, bound, plant == Plant::IgnoreTotal)
-}
-
 fn offer_inner(
     root: InstanceKey,
     graph: &dyn Graph,
     bound: OfferBound,
-    ignore_total: bool,
 ) -> Result<GuardedVec<Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
     let mut decided = Set::with_hasher(FixedState::default());
@@ -158,7 +142,7 @@ fn offer_inner(
             continue;
         }
         let size = u64::from(next.size);
-        let under_total = ignore_total || running + size <= u64::from(bound.total);
+        let under_total = running + size <= u64::from(bound.total);
         if next.size > bound.one || !under_total {
             continue;
         }

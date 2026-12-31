@@ -303,8 +303,6 @@ impl core::error::Error for CompileError {}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Plant {
     None,
-    /// [`offer::offer`] takes a body whatever the running total, past `OfferBound::total`.
-    IgnoreTotal,
     /// [`slots::Slots`] stores a word before the code it names is placed.
     StoreBeforePlace,
     /// [`slots::Slots`] frees a retired body while a thread has yet to clear it.
