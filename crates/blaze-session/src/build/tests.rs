@@ -2310,13 +2310,9 @@ fn run_lir_stub_write_before_publish_dst() {
             nonce += 1;
             // Seed an unreached canary record in its OWN segment so GC is guaranteed to sweep it.
             let canary_key = CasKey(ContentId::of("dst gc canary", &seed.to_le_bytes()));
+            let canary_payload = vec![0xa5; 128 * 1024];
             dst_result(
-                lent.put(
-                    &canary_key,
-                    Namespace::LOCAL,
-                    ReservedTag::Code.tag(),
-                    b"unrooted-canary",
-                ),
+                lent.put(&canary_key, Namespace::LOCAL, ReservedTag::Code.tag(), &canary_payload),
                 "put canary",
             )?;
             dst_result(lent.commit(), "commit canary segment")?;

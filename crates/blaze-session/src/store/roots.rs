@@ -1061,7 +1061,8 @@ mod tests {
                 b"placed-direct-entry",
             )
             .expect("put direct content");
-            s.put(&unrooted_control, Namespace::LOCAL, ReservedTag::Code.tag(), b"unrooted-entry")
+            let unrooted_payload = vec![0xa5; 128 * 1024];
+            s.put(&unrooted_control, Namespace::LOCAL, ReservedTag::Code.tag(), &unrooted_payload)
                 .expect("put control");
 
             super::keep_warm_boot_image_with_placed(
