@@ -738,7 +738,6 @@ pub(crate) struct HighWater {
     /// One batch's records, until the machine took them.
     pub(crate) batch: usize,
     /// The pooled jobs' paths and body lists of one round of batches.
-    pub(crate) jobs: usize,
     /// The request's own frame at the answer.
     pub(crate) request: usize,
     /// One file's body job on the pool, in its own frame.
