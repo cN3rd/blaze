@@ -390,6 +390,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blaze-compile-stats"
+version = "0.0.0"
+dependencies = [
+ "blaze-ladder",
+ "blaze-sim",
+ "blaze-typeck",
+]
+
+[[package]]
 name = "blaze-comptime-sys"
 version = "0.0.0"
 dependencies = [
@@ -1052,6 +1061,7 @@ dependencies = [
  "blaze-cli-source",
  "blaze-cli-store-ops",
  "blaze-code",
+ "blaze-compile-stats",
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-drive",

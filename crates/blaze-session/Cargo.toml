@@ -15,6 +15,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+blaze-compile-stats.workspace = true
 blaze-grant-spec.workspace = true
 arrayvec.workspace = true
 bytemuck = "1"

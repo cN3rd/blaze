@@ -549,7 +549,7 @@ mod tests {
         top.record_key(&crate::compile_stats::FnCompileKey {
             name: "demo::hot_fn",
             lower_ns: 4_000_000,
-            lower_breakdown: crate::compile_stats::zero_lower_breakdown(),
+            lower_breakdown: Default::default(),
             build_ns: 6_000_000,
             emit_ns: 2_000_000,
             insts: 400,
