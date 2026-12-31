@@ -2226,11 +2226,9 @@ fn read_fn<'n, S: NamesSource<'n>>(
     receiver_self: Option<ReceiverSelf>,
 ) -> Result<FnLife, LifeRefusal> {
     let mut bounds: List<(Region, Region)> = Vec::new();
-    let mut container_named = 0u32;
     if let Some(c) = container {
         r.scope.extend_from_slice(&c.names);
-        container_named = c.lifetimes + c.elided;
-        r.named = container_named;
+        r.named = c.lifetimes + c.elided;
         let mut own = CapVec::<Region>::new();
         own.extend_from_slice(&c.self_regions);
         r.self_regions = Some(own);

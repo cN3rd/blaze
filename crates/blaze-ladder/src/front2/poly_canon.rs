@@ -3092,16 +3092,14 @@ fn path_last_ident<'t>(toks: &[(&'t str, parser::SyntaxKind)]) -> Option<&'t str
     if matches!(toks, [(":", _), (":", _), ..]) {
         i = 2;
     }
-    let mut last: Option<&'t str> = None;
     loop {
         let &(seg, kind) = toks.get(i)?;
         if kind != SyntaxKind::IDENT && !matches!(seg, "crate" | "super" | "self") {
             return None;
         }
-        last = Some(seg);
         i += 1;
         if i == toks.len() {
-            return last;
+            return Some(seg);
         }
         if toks.get(i).map(|(t, _)| *t) != Some(":") || toks.get(i + 1).map(|(t, _)| *t) != Some(":") {
             return None;
