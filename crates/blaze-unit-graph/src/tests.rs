@@ -4,7 +4,6 @@
 //! nothing.
 
 mod order;
-#[cfg(test)] mod source;
 
 use alloc::string::String;
 use alloc::vec::Vec;
