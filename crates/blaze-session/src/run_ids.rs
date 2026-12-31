@@ -3078,7 +3078,7 @@ impl ShardLookup for ShardTable<'_> {
     }
 
     fn mounted_count(&self) -> usize {
-        ShardTable::mounted_count(self)
+        self.slots.iter().filter(|slot| slot.get().is_some()).count()
     }
 
     fn body_bytes_of(&self, item: ItemKey) -> Option<&[u8]> {
