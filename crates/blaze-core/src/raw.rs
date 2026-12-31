@@ -221,6 +221,7 @@ pub(crate) mod unix {
             .map(|child| child != 0)
     }
 
+    #[cfg(target_os = "macos")]
     fn wait_id(pid: pid_t, options: c_int) -> io::Result<pid_t> {
         // SAFETY: a zeroed siginfo_t is valid, and waitid writes into this live local only.
         let mut info: libc::siginfo_t = unsafe { core::mem::zeroed() };

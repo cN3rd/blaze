@@ -52,6 +52,7 @@ pub(crate) struct Roots<A: Allocator> {
     ends: Vec<u32, A>,
     /// How many times the system's store was read to make these: the count belongs to the
     /// value read, not to the process, so two reads at once do not see each other's.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     reads: u32,
 }
 
