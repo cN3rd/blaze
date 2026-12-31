@@ -5,12 +5,12 @@ use super::{
 use crate::SyntaxKind::{
     AMP, AT, BANG, BOX_KW, BOX_PAT, BUILTIN_KW, CFG_KW, CFG_PRED_PAT, COLON, COLON2, COMMA,
     CONST_BLOCK_PAT, CONST_KW, DEREF_KW, DEREF_PAT, DOT, DOT2, DOT2EQ, DOT3, EOF, EQ, ERROR,
-    FLOAT_NUMBER, GUARD_PAT, IDENT, IDENT_PAT, IF_KW, INT_NUMBER, L_ANGLE, L_BRACK, L_CURLY,
-    L_PAREN, LET_KW, LITERAL_PAT, LOOP_KW, MACRO_CALL, MACRO_PAT, MATCH_GUARD, MATCH_KW, MINUS,
-    MUT_KW, NEQ, NOT_NULL, NULL_KW, OR_PAT, PAREN_PAT, PATH_PAT, PIN_KW, PIPE, PIPE_GT, PIPE2,
-    PIPEEQ, POUND, R_BRACK, R_CURLY, R_PAREN, RANGE_PAT, RECORD_PAT, RECORD_PAT_FIELD,
-    RECORD_PAT_FIELD_LIST, REF_KW, REF_PAT, REGEX_PAT, REGEX_STRING, REST_PAT, SLICE_PAT, STRING,
-    TUPLE_PAT, TUPLE_STRUCT_PAT, UNDERSCORE, WHERE_KW, WHILE_KW, WILDCARD_PAT,
+    FLOAT_NUMBER, GUARD_PAT, IDENT, IDENT_PAT, IF_KW, INT_NUMBER, L_BRACK, L_CURLY, L_PAREN,
+    LET_KW, LITERAL_PAT, LOOP_KW, MACRO_CALL, MACRO_PAT, MATCH_GUARD, MATCH_KW, MINUS, MUT_KW, NEQ,
+    NOT_NULL, NULL_KW, OR_PAT, PAREN_PAT, PATH_PAT, PIN_KW, PIPE, POUND, R_BRACK, R_CURLY, R_PAREN,
+    RANGE_PAT, RECORD_PAT, RECORD_PAT_FIELD, RECORD_PAT_FIELD_LIST, REF_KW, REF_PAT, REGEX_PAT,
+    REGEX_STRING, REST_PAT, SLICE_PAT, STRING, TUPLE_PAT, TUPLE_STRUCT_PAT, UNDERSCORE, WHERE_KW,
+    WHILE_KW, WILDCARD_PAT,
 };
 
 pub(super) const PATTERN_FIRST: TokenSet =
@@ -88,8 +88,6 @@ fn pattern_r<S: Sink>(p: &mut Parser<'_, S>, recovery_set: TokenSet) -> Option<C
 enum PatternContext {
     Pattern,
     Type,
-    IsExpr,
-    IsCondition,
 }
 
 /// Only a pattern type can consume the `!null` pointer refinement.
@@ -102,10 +100,7 @@ fn pattern_list<S: Sink>(
     recovery_set: TokenSet,
     context: PatternContext,
 ) -> Option<CompletedMarker> {
-    let in_expr = matches!(context, PatternContext::IsExpr | PatternContext::IsCondition);
-    let at_bar = |p: &Parser<'_, S>| {
-        p.at(PIPE) && !(in_expr && (p.at(PIPE2) || p.at(PIPEEQ) || p.at(PIPE_GT)))
-    };
+    let at_bar = |p: &Parser<'_, S>| p.at(PIPE);
     let m = p.start();
     let has_leading_pipe = at_bar(p) && p.eat(PIPE);
 
@@ -226,21 +221,12 @@ fn pattern_single_r_here<S: Sink>(
     //     let [head, .., mid, tail @ ..] = ();
     //     let [head, .., mid, .., cons] = ();
     // }
-    let in_expr = matches!(context, PatternContext::IsExpr | PatternContext::IsCondition);
     let at_optional_bound = |p: &Parser<'_, S>| {
         // Without a following predicate, `requires` can itself be the upper bound.
         if matches!(context, PatternContext::Type)
             && p.in_ret_type()
             && matches!(p.current(), WHERE_KW | L_CURLY)
         {
-            return false;
-        }
-        // Leave ambiguous infix operators to the expression parser unless
-        // they start a negative literal or a qualified path.
-        if in_expr && p.at(MINUS) {
-            return is_literal_pat_start(p);
-        }
-        if in_expr && p.at(L_ANGLE) {
             return false;
         }
         p.at_ts(RANGE_PAT_END_FIRST)
@@ -287,8 +273,7 @@ fn pattern_single_r_here<S: Sink>(
             // A `::` starts the path the range ends at, where a `:` ends the pattern.
             // In an expression or type only a possible bound can continue `1..`. Leave
             // operators, statement terminators and condition bodies to the caller.
-            let open_range =
-                (in_expr || matches!(context, PatternContext::Type)) && !at_optional_bound(p);
+            let open_range = matches!(context, PatternContext::Type) && !at_optional_bound(p);
             let at_boundary = !p.at(COLON2)
                 && matches!(
                     p.current(),
@@ -393,8 +378,7 @@ fn atom_pat<S: Sink>(
         return builtin_pat(p);
     }
 
-    let forbid_structs = matches!(context, PatternContext::IsCondition)
-        || (matches!(context, PatternContext::Type) && p.in_ret_type());
+    let forbid_structs = matches!(context, PatternContext::Type) && p.in_ret_type();
     let kind = p.current();
     let m = if kind == BOX_KW {
         box_pat(p, context)
@@ -653,7 +637,6 @@ fn not_null_pat<S: Sink>(p: &mut Parser<'_, S>, context: PatternContext) -> Comp
         // Preserve ordinary negated patterns like `!a`. Nested tuple and
         // record patterns also come through this branch.
         PatternContext::Pattern => p.at_contextual_kw(NULL_KW),
-        PatternContext::IsExpr | PatternContext::IsCondition => true,
     };
     if invalid {
         p.error("`!null` is only allowed in a pattern type");

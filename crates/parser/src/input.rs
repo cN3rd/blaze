@@ -289,18 +289,22 @@ impl Input {
         let verification = VerificationEnabled::Disabled;
         Tokens { words: &self.words, fragments, first_fragment, extensions, marked, verification }
     }
+    #[cfg(test)]
     #[inline]
     pub(crate) fn kind(&self, idx: usize) -> SyntaxKind {
         self.tokens().kind(idx)
     }
+    #[cfg(test)]
     #[inline]
     pub(crate) fn contextual_kind(&self, idx: usize) -> SyntaxKind {
         self.tokens().contextual_kind(idx)
     }
+    #[cfg(test)]
     #[inline]
     pub(crate) fn is_joint(&self, n: usize) -> bool {
         self.tokens().is_joint(n)
     }
+    #[cfg(test)]
     #[inline]
     pub(crate) fn is_fragment_start(&self, n: usize) -> bool {
         self.tokens().is_fragment_start(n)
@@ -329,6 +333,10 @@ pub struct Tokens<'t> {
     /// Whether a fragment start on token 0 counts ([`Tokens::without_first_fragment`]).
     first_fragment: bool,
     /// The syntax extensions every token is parsed under ([`edition::Extensions`]).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "parser extension test entry points inspect this token state")
+    )]
     extensions: Extensions,
     verification: VerificationEnabled,
     /// Every extension some word is marked with: none for most inputs, whose tokens then

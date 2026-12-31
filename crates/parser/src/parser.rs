@@ -30,9 +30,6 @@ pub(crate) struct Parser<'t, S: Sink = EventSink> {
     sink: S,
     /// Compact bitset of `{` tokens closed by a `}` ([`Parser::curly_closes`]), shared by chunk workers.
     closed_curlies: Option<Cow<'t, [u64]>>,
-    /// The last group scanned for `with(...)`. Its end is `paren_base + paren_closes.len()`.
-    paren_base: usize,
-    paren_closes: Vec<usize>,
     /// Nodes started and errors made since the last token was consumed. A loop that consumes
     /// nothing still starts a node or makes an error each turn (or asks to bump at `EOF`), so
     /// counting those, and not every kind test, catches it.
@@ -44,10 +41,9 @@ pub(crate) struct Parser<'t, S: Sink = EventSink> {
 }
 
 // On 64-bit targets Tokens (24), three positions (24), EventSink (56),
-// optional Cow (24) and Vec (24) occupy 152 bytes. Steps (4), depth (2)
-// and all eleven flags (2) fill the remaining eight bytes.
+// optional Cow (24), steps (4), depth (2) and flags (2) occupy 128 bytes.
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Parser<'static>>() == 160);
+const _: () = assert!(core::mem::size_of::<Parser<'static>>() == 128);
 
 #[derive(Clone, Copy, Default)]
 struct ParserFlags(u16);
@@ -201,8 +197,6 @@ impl<'t, S: Sink> Parser<'t, S> {
             depth: 0,
             flags,
             closed_curlies: None,
-            paren_base: 0,
-            paren_closes: Vec::new(),
         }
     }
 
@@ -570,46 +564,6 @@ impl<'t, S: Sink> Parser<'t, S> {
             && self.inp.kind(pos + 1) == SyntaxKind::COLON
             && self.inp.is_joint(pos + 1)
             && self.inp.kind(pos + 2) == SyntaxKind::COLON)
-    }
-
-    /// Look past a parenthesized group without rescanning nested `with` calls.
-    #[cfg(test)]
-    pub(crate) fn after_paren(&mut self, offset: usize) -> SyntaxKind {
-        let open = self.pos.saturating_add(offset);
-        if open < self.paren_base
-            || open >= self.inp.len()
-            || self.inp.kind(open) != SyntaxKind::L_PAREN
-        {
-            return EOF;
-        }
-        if open - self.paren_base >= self.paren_closes.len() {
-            // Queries move forward. Each scan ends at the outer close or EOF, so
-            // all nested answers are final and a disjoint group can reuse the buffer.
-            self.paren_base = open;
-            self.paren_closes.clear();
-            // Pending openers link backwards through their slots. Only a matched
-            // opener points forward, even when the group runs into EOF.
-            self.paren_closes.push(open);
-            let mut top = open;
-            for i in open + 1..self.inp.len() {
-                let kind = self.inp.kind(i);
-                if kind == EOF {
-                    break;
-                }
-                self.paren_closes.push(top);
-                if kind == SyntaxKind::L_PAREN {
-                    top = i;
-                } else if kind == SyntaxKind::R_PAREN {
-                    let previous = core::mem::replace(&mut self.paren_closes[top - open], i);
-                    if top == open {
-                        break;
-                    }
-                    top = previous;
-                }
-            }
-        }
-        let close = self.paren_closes[open - self.paren_base];
-        if close > open { self.inp.kind(close + 1) } else { EOF }
     }
 
     /// The index of the current token, for [`Parser::curly_closes`].
@@ -1098,48 +1052,6 @@ mod tests {
             input.push(kind, Edition::CURRENT);
         }
         input
-    }
-
-    #[test]
-    fn paren_lookahead_indexes_only_the_requested_group() {
-        let tokens = input(&[
-            SyntaxKind::COMMA,
-            SyntaxKind::IDENT,
-            SyntaxKind::L_PAREN,
-            SyntaxKind::L_PAREN,
-            SyntaxKind::R_PAREN,
-            SyntaxKind::R_PAREN,
-            SyntaxKind::COMMA,
-            SyntaxKind::IDENT,
-            SyntaxKind::L_PAREN,
-            SyntaxKind::R_PAREN,
-            SyntaxKind::L_CURLY,
-        ]);
-        let mut p = Parser::chunk((&tokens).into(), false, 1, EventSink::for_tokens(10), None);
-        assert_eq!(p.paren_closes.capacity(), 0);
-        assert_eq!(p.after_paren(1), SyntaxKind::COMMA);
-        assert_eq!(p.paren_base, 2);
-        assert_eq!(p.paren_closes.len(), 4);
-        assert_eq!(p.after_paren(2), SyntaxKind::R_PAREN);
-        assert_eq!(p.paren_base, 2);
-        assert_eq!(p.after_paren(7), SyntaxKind::L_CURLY);
-        assert_eq!(p.paren_base, 8);
-        assert_eq!(p.paren_closes.len(), 2);
-    }
-
-    #[test]
-    fn unfinished_parens_keep_completed_inner_matches() {
-        let tokens = input(&[
-            SyntaxKind::L_PAREN,
-            SyntaxKind::L_PAREN,
-            SyntaxKind::L_PAREN,
-            SyntaxKind::R_PAREN,
-            SyntaxKind::COMMA,
-        ]);
-        let mut p = Parser::new(&tokens);
-        assert_eq!(p.after_paren(0), EOF);
-        assert_eq!(p.after_paren(1), EOF);
-        assert_eq!(p.after_paren(2), SyntaxKind::COMMA);
     }
 
     #[test]

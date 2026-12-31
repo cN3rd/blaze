@@ -244,7 +244,6 @@ pub(super) fn expr_block_contents<S: Sink>(p: &mut Parser<'_, S>) {
 #[derive(Clone, Copy)]
 struct Restrictions {
     forbid_structs: bool,
-    match_scrutinee: bool,
     forbid_gt: bool,
     prefer_stmt: bool,
     /// Whether a macro called with braces ends an expression where a statement may end.
@@ -252,13 +251,8 @@ struct Restrictions {
 }
 
 impl Restrictions {
-    const EXPR: Self = Self {
-        forbid_structs: false,
-        match_scrutinee: false,
-        forbid_gt: false,
-        prefer_stmt: false,
-        macro_ends_stmt: true,
-    };
+    const EXPR: Self =
+        Self { forbid_structs: false, forbid_gt: false, prefer_stmt: false, macro_ends_stmt: true };
 
     /// Whether `lhs` is all of a statement, with what follows it starting another.
     fn ends_stmt(self, lhs: SyntaxKind, blocklike: BlockLike) -> bool {
