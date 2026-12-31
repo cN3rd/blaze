@@ -160,18 +160,11 @@ fn getrandom(mut bytes: &mut [u8], insecure: bool) {
 }
 
 pub fn fill_bytes(bytes: &mut [u8]) {
-    if crate::sys::provider::fill(bytes) {
-        return;
-    }
     getrandom(bytes, false);
 }
 
 pub fn hashmap_random_keys() -> (u64, u64) {
-    // blaze: as in `fill_bytes`.
     let mut bytes = [0; 16];
-    if let Some(keys) = crate::sys::provider::hashmap_keys() {
-        return keys;
-    }
     getrandom(&mut bytes, true);
     let k1 = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
     let k2 = u64::from_ne_bytes(bytes[8..].try_into().unwrap());

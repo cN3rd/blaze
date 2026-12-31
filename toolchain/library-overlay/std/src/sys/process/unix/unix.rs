@@ -59,7 +59,6 @@ impl Command {
     ) -> io::Result<(Process, StdioPipes)> {
         const CLOEXEC_MSG_FOOTER: [u8; 4] = *b"NOEX";
 
-        let _provider = crate::sys::provider::spawning();
         let envp = self.capture_env();
 
         if self.saw_nul() {
@@ -228,7 +227,6 @@ impl Command {
     }
 
     pub fn exec(&mut self, default: Stdio) -> io::Error {
-        let _provider = crate::sys::provider::spawning();
         let envp = self.capture_env();
 
         if self.saw_nul() {

@@ -3512,18 +3512,6 @@ pub(crate) struct Launched<'e, 'w, 'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
     pub(crate) roots_cache: &'c RefCell<RootsCache>,
 }
 
-/// Formats the D177 `__BLAZE_PROVIDER` environment value (`1:<64-hex-seed>:os`) for a harnessed
-/// test, deriving the 32-byte seed purely from the test's item key (covered by `TestId`, rule 21)
-/// while keeping wall clock on `:os` so `SystemTime::now()` remains `NotKept::Clock`.
-fn format_test_provider(test: LibKey) -> std::string::String {
-    let seed = ContentId::of("blaze test provider seed 1", &test.0.0).0;
-    let mut out = std::string::String::with_capacity(2 + 64 + 3);
-    out.push_str("1:");
-    out.push_str(const_hex::encode_to_str(&seed, &mut [0; 64]).expect("exact hex output buffer"));
-    out.push_str(":os");
-    out
-}
-
 impl RunOne for Launched<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_> {
     async fn run(
         &self,
@@ -3953,7 +3941,6 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             }
         }
         // Keep the backing strings alive through the launch environment's drop.
-        let provider_val;
         let lazy_native = self
             .native
             .filter(|_| !eager_native)
@@ -3972,7 +3959,6 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         vars.extend(bin_env_pairs.iter().map(|(key, value)| (key.as_str(), value.as_str())));
         let command = self.env.iter().copied().filter(|(name, _)| {
             *name != "TMPDIR"
-                && *name != "__BLAZE_PROVIDER"
                 && package.binary_search_by(|(set, _)| set.cmp(name)).is_err()
                 && !bin_env_pairs.iter().any(|(set, _)| set.as_str() == *name)
         });
@@ -3983,13 +3969,6 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         if let (Some(path), Some(digest)) = (&boot_path, &boot_digest) {
             vars.push((blaze_launch::WARM_BOOT_IMAGE_ENV, path.as_str()));
             vars.push((blaze_launch::WARM_BOOT_IMAGE_DIGEST_ENV, digest.as_str()));
-        }
-        // D177: give every harnessed test a deterministic provider seed derived solely from its
-        // item key (covered by `TestId`, rule 21) while leaving wall time on `:os` so `HashMap` /
-        // `RandomState` stays deterministic and cacheable without masking wall-clock reads.
-        if self.tests.harnessed() {
-            provider_val = format_test_provider(test);
-            vars.push(("__BLAZE_PROVIDER", provider_val.as_str()));
         }
         if let Some(send) = self.native {
             let value = lazy_native.as_ref().map_or(send.hex, |s| s.as_str());
@@ -7288,7 +7267,7 @@ mod process_per_test_tests {
 
 #[cfg(test)]
 mod zero_spawn_tests {
-    use super::{ContentId, Duration, LibKey, RootsCache, format_test_provider};
+    use super::{ContentId, Duration, RootsCache};
 
     #[cfg(unix)]
     #[test]
@@ -7485,20 +7464,6 @@ mod zero_spawn_tests {
         assert_eq!(cache.borrow_mut().take(9), Some(42));
         assert!(!cache.borrow().contains(9));
         assert_eq!(cache.borrow_mut().take(9), None);
-    }
-
-    #[test]
-    fn test_provider_value_is_deterministic_per_test_key_and_keeps_os_wall_clock() {
-        let key_a = LibKey(ContentId([0x11; 32]));
-        let key_b = LibKey(ContentId([0x22; 32]));
-        let a1 = format_test_provider(key_a);
-        let a2 = format_test_provider(key_a);
-        let b1 = format_test_provider(key_b);
-        assert_eq!(a1, a2);
-        assert_ne!(a1, b1);
-        assert!(a1.starts_with("1:") && a1.ends_with(":os"));
-        assert_eq!(a1.len(), 2 + 64 + 3);
-        assert!(a1.as_str()[2..66].bytes().all(|byte| byte.is_ascii_hexdigit()));
     }
 }
 
