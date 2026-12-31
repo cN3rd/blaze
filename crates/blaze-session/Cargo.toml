@@ -22,6 +22,7 @@ blaze-test-args.workspace = true
 arrayvec.workspace = true
 bytemuck = "1"
 crossbeam-utils = "0.8"
+crossbeam-channel = "0.5"
 elsa = "1.11.2"
 self_cell = "1.3.0"
 rustc_lexer.workspace = true
