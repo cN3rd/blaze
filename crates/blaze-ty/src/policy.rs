@@ -35,9 +35,6 @@ const _: () = assert!(core::mem::size_of::<EffectSet>() <= 2);
 /// How many effect words there are: the bits of an [`EffectSet`], in [`EffectSet::WORDS`] order.
 pub const EFFECT_BITS: usize = 10;
 
-/// Number of intrinsic effects in a Blaze 2026.11 row.
-pub const INTRINSIC_EFFECT_BITS: usize = 7;
-
 impl EffectSet {
     /// Empty row (`/ {}`). Capability requirements are tracked separately.
     pub const PURE: EffectSet = EffectSet(0);
@@ -68,28 +65,10 @@ impl EffectSet {
     pub const FS: EffectSet = EffectSet(1 << 8);
     /// Legacy compatibility bit for network access, superseded by `using net`.
     pub const NET: EffectSet = EffectSet(1 << 9);
-    /// Number of entries in [`Self::INTRINSIC_WORDS`].
-    pub const INTRINSIC_EFFECT_BITS: usize = INTRINSIC_EFFECT_BITS;
-    /// Host effects expressible in an intrinsic row.
-    pub const INTRINSIC_HOST_ALL: EffectSet = EffectSet(
-        Self::PANIC.0 | Self::BLOCK.0 | Self::DIVERGE.0 | Self::STATE.0 | Self::SUSPEND.0,
-    );
-    /// All intrinsic host and GPU effects.
-    pub const INTRINSIC_MASK: EffectSet =
-        EffectSet(Self::INTRINSIC_HOST_ALL.0 | Self::DEVICE.0 | Self::CONVERGENT.0);
-    /// CTFE forbids every intrinsic effect. Capabilities are checked separately.
-    pub const CTFE_FORBIDDEN: EffectSet = Self::INTRINSIC_MASK;
-    /// All capability bits in the legacy packed representation.
-    pub const CAPABILITY_MASK: EffectSet = EffectSet(Self::ALLOC.0 | Self::FS.0 | Self::NET.0);
-    /// Implicit row for an unmarked Blaze 2026.11 function.
-    pub const EDITION_2026_11_DEFAULT: EffectSet = Self::PURE;
     /// Unmarked host Rust `fn()` default: every host effect (`panic | alloc | block | diverge |
     /// state | suspend | fs | net`), excluding `device` and `convergent` so unmarked host code
     /// cannot accidentally claim GPU device execution or require convergent call sites.
     pub const HOST_ALL: EffectSet = EffectSet(0b11_0011_1111);
-    /// Host-only effects forbidden inside `device` execution (`alloc | block | suspend | fs | net`).
-    pub const DEVICE_FORBIDDEN: EffectSet =
-        EffectSet(Self::ALLOC.0 | Self::BLOCK.0 | Self::SUSPEND.0 | Self::FS.0 | Self::NET.0);
     /// All 10 effect bits (`0x03ff`), spanning both host effects ([`Self::HOST_ALL`]) and GPU
     /// device effects (`DEVICE | CONVERGENT`).
     ///
@@ -97,11 +76,6 @@ impl EffectSet {
     /// 10-bit set. Host semantics must always use [`Self::HOST_ALL`] so `DEVICE | CONVERGENT` is
     /// never silently injected into host code.
     pub const ALL_HOST_AND_DEVICE: EffectSet = EffectSet(0x03ff);
-    /// What legacy `#[blaze::pure]` allows (on a fn item, in a `Fn*` bound, a fn pointer or a
-    /// `dyn Fn` type): `panic`, `alloc` and `diverge`, never `state`, `block`, `suspend`, `fs`,
-    /// or `net` (D227). Strict `pure fn` (`sig::PURE` / `/ {}`) requires [`EffectSet::PURE`] (`∅`).
-    pub const PURE_BOUND: EffectSet = EffectSet(0b00_0000_1011);
-
     /// Each packed word with its bit in legacy bit order.
     pub const WORDS: [(&'static str, EffectSet); EFFECT_BITS] = [
         ("panic", Self::PANIC),
@@ -115,54 +89,6 @@ impl EffectSet {
         ("fs", Self::FS),
         ("net", Self::NET),
     ];
-
-    /// Intrinsic words in canonical bit order, skipping legacy capabilities.
-    pub const INTRINSIC_WORDS: [(&'static str, EffectSet); INTRINSIC_EFFECT_BITS] = [
-        Self::WORDS[0],
-        Self::WORDS[2],
-        Self::WORDS[3],
-        Self::WORDS[4],
-        Self::WORDS[5],
-        Self::WORDS[6],
-        Self::WORDS[7],
-    ];
-
-    /// Project a packed row onto the intrinsic effect domain.
-    pub const fn intrinsic_only(self) -> EffectSet {
-        self.intersection(Self::INTRINSIC_MASK)
-    }
-
-    /// Exact intrinsic effects to report in a CTFE refusal.
-    #[inline]
-    pub const fn ctfe_blocking_effects(self) -> EffectSet {
-        self.intersection(Self::CTFE_FORBIDDEN)
-    }
-
-    /// Whether the intrinsic row permits CTFE, independent of capabilities.
-    #[inline]
-    pub const fn is_ctfe_eligible(self) -> bool {
-        self.ctfe_blocking_effects().is_pure()
-    }
-
-    /// Extract the legacy capability obligations from a packed row.
-    pub const fn capability_bits(self) -> EffectSet {
-        self.intersection(Self::CAPABILITY_MASK)
-    }
-
-    /// Whether the intrinsic row is empty, independent of capabilities.
-    pub const fn is_pure_intrinsic(self) -> bool {
-        self.intrinsic_only().is_pure()
-    }
-
-    /// Whether a packed row includes any legacy capability obligations.
-    pub const fn has_legacy_capability_bits(self) -> bool {
-        !self.capability_bits().is_pure()
-    }
-
-    /// Parse only intrinsic names, in lowercase or PascalCase.
-    pub fn from_intrinsic_word(word: &str) -> Option<EffectSet> {
-        Self::from_row_word(word).filter(|bit| !bit.has_legacy_capability_bits())
-    }
 
     /// Constructs an [`EffectSet`] from its 10 bits.
     #[inline]
@@ -194,24 +120,6 @@ impl EffectSet {
         Self::WORDS.iter().find(|(w, _)| *w == word).map(|(_, set)| *set)
     }
 
-    /// Parses one legacy row entry in either PascalCase (`Alloc`, `Fs`, `Net`, `Panic`) or
-    /// lowercase (`alloc`, `fs`, `net`, `panic`) spelling.
-    pub fn from_row_word(word: &str) -> Option<EffectSet> {
-        match word {
-            "panic" | "Panic" => Some(Self::PANIC),
-            "alloc" | "Alloc" => Some(Self::ALLOC),
-            "block" | "Block" => Some(Self::BLOCK),
-            "diverge" | "Diverge" => Some(Self::DIVERGE),
-            "state" | "State" => Some(Self::STATE),
-            "suspend" | "Suspend" => Some(Self::SUSPEND),
-            "device" | "Device" => Some(Self::DEVICE),
-            "convergent" | "Convergent" => Some(Self::CONVERGENT),
-            "fs" | "Fs" => Some(Self::FS),
-            "net" | "Net" => Some(Self::NET),
-            _ => None,
-        }
-    }
-
     /// Returns `true` iff this set has no effects (`/ {}`).
     #[inline]
     pub const fn is_pure(self) -> bool {
@@ -222,17 +130,6 @@ impl EffectSet {
     #[inline]
     pub const fn contains(self, flag: EffectSet) -> bool {
         (self.0 & flag.0) == flag.0
-    }
-
-    /// Returns the host-only effects (`alloc | block | suspend`) forbidden when `DEVICE` is set,
-    /// or [`EffectSet::PURE`] when `DEVICE` is not set or no forbidden bits are present.
-    #[inline]
-    pub const fn device_violations(self) -> EffectSet {
-        if self.contains(Self::DEVICE) {
-            self.intersection(Self::DEVICE_FORBIDDEN)
-        } else {
-            Self::PURE
-        }
     }
 
     /// Set union (`self ∪ other`).
@@ -464,75 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn intrinsic_and_legacy_bits_partition_every_packed_row() {
-        assert_eq!(EffectSet::EDITION_2026_11_DEFAULT, EffectSet::PURE);
-        assert_eq!(EffectSet::INTRINSIC_HOST_ALL, EffectSet::HOST_ALL.intrinsic_only());
-        assert_eq!(
-            EffectSet::CAPABILITY_MASK,
-            EffectSet::ALLOC.union(EffectSet::FS).union(EffectSet::NET)
-        );
-        assert_eq!(EffectSet::INTRINSIC_EFFECT_BITS, 7);
-        let mut mask = EffectSet::PURE;
-        for ((name, bit), pascal) in EffectSet::INTRINSIC_WORDS.into_iter().zip([
-            "Panic",
-            "Block",
-            "Diverge",
-            "State",
-            "Suspend",
-            "Device",
-            "Convergent",
-        ]) {
-            assert_eq!(EffectSet::from_intrinsic_word(name), Some(bit));
-            assert_eq!(EffectSet::from_intrinsic_word(pascal), Some(bit));
-            mask = mask.union(bit);
-        }
-        assert_eq!(mask, EffectSet::INTRINSIC_MASK);
-        for name in ["alloc", "Alloc", "fs", "Fs", "net", "Net", "STATE", "pure", ""] {
-            assert_eq!(EffectSet::from_intrinsic_word(name), None);
-        }
-        for bits in 0..=EffectSet::ALL_HOST_AND_DEVICE.bits() {
-            let row = EffectSet::from_bits(bits);
-            let intrinsic = row.intrinsic_only();
-            let caps = row.capability_bits();
-            assert_eq!(intrinsic.union(caps), row);
-            assert!(intrinsic.intersection(caps).is_pure());
-            assert_eq!(row.is_pure_intrinsic(), row == caps);
-            assert_eq!(row.has_legacy_capability_bits(), row != intrinsic);
-            let blocking = row.ctfe_blocking_effects();
-            assert_eq!(blocking, intrinsic);
-            assert_eq!(row.is_ctfe_eligible(), row == caps);
-        }
-    }
-
-    #[test]
-    fn ctfe_blocks_only_intrinsic_effects() {
-        for set in [
-            EffectSet::PURE,
-            EffectSet::ALLOC,
-            EffectSet::FS,
-            EffectSet::NET,
-            EffectSet::CAPABILITY_MASK,
-        ] {
-            assert!(set.intrinsic_only().is_pure());
-            assert!(set.is_ctfe_eligible());
-            assert_eq!(set.ctfe_blocking_effects(), EffectSet::PURE);
-        }
-        for (_, bit) in EffectSet::INTRINSIC_WORDS {
-            assert!(!bit.is_ctfe_eligible());
-            assert_eq!(bit.ctfe_blocking_effects(), bit);
-        }
-        let pair = EffectSet::STATE.union(EffectSet::PANIC);
-        for (set, blocking) in [
-            (pair.union(EffectSet::ALLOC), pair),
-            (EffectSet::HOST_ALL, EffectSet::INTRINSIC_HOST_ALL),
-            (EffectSet::ALL_HOST_AND_DEVICE, EffectSet::INTRINSIC_MASK),
-        ] {
-            assert!(!set.is_ctfe_eligible());
-            assert_eq!(set.ctfe_blocking_effects(), blocking);
-        }
-    }
-
-    #[test]
     fn labels_follow_the_word_table() {
         // Every one of the 1024 sets prints its words in `WORDS` order, and each word parses back
         // to its bit: `Display`/`write_canonical`, `emit_canonical`, and `WORDS` cannot drift apart.
@@ -560,64 +388,19 @@ mod tests {
         }
         for (word, one) in EffectSet::WORDS {
             assert_eq!(EffectSet::from_word(word), Some(one));
-            assert_eq!(EffectSet::from_row_word(word), Some(one));
-        }
-        for (pascal, one) in [
-            ("Panic", EffectSet::PANIC),
-            ("Alloc", EffectSet::ALLOC),
-            ("Block", EffectSet::BLOCK),
-            ("Diverge", EffectSet::DIVERGE),
-            ("State", EffectSet::STATE),
-            ("Suspend", EffectSet::SUSPEND),
-            ("Device", EffectSet::DEVICE),
-            ("Convergent", EffectSet::CONVERGENT),
-            ("Fs", EffectSet::FS),
-            ("Net", EffectSet::NET),
-        ] {
-            assert_eq!(EffectSet::from_row_word(pascal), Some(one));
         }
         assert_eq!(EffectSet::from_word("mutate"), None);
-        assert_eq!(EffectSet::from_row_word("Mutate"), None);
-        // `pure` is every host word but `state`, `block` (D227), `suspend` (D234), `fs`, and `net`.
-        assert_eq!(
-            EffectSet::PURE_BOUND
-                .union(EffectSet::STATE)
-                .union(EffectSet::BLOCK)
-                .union(EffectSet::SUSPEND)
-                .union(EffectSet::FS)
-                .union(EffectSet::NET),
-            EffectSet::HOST_ALL
-        );
         assert_eq!(
             EffectSet::HOST_ALL.union(EffectSet::DEVICE).union(EffectSet::CONVERGENT),
             EffectSet::ALL_HOST_AND_DEVICE
         );
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::SUSPEND));
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::DEVICE));
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::CONVERGENT));
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::FS));
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::NET));
         assert_eq!(EffectSet::SUSPEND.first(), Some(5));
         assert_eq!(EffectSet::DEVICE.first(), Some(6));
         assert_eq!(EffectSet::CONVERGENT.first(), Some(7));
         assert_eq!(EffectSet::FS.first(), Some(8));
         assert_eq!(EffectSet::NET.first(), Some(9));
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::STATE));
-        assert!(!EffectSet::PURE_BOUND.contains(EffectSet::BLOCK));
         assert_eq!(EffectSet::STATE.first(), Some(4));
         assert_eq!(EffectSet::PURE.first(), None);
-        // Device violations helper catches host-only bits including `fs` and `net`.
-        assert_eq!(EffectSet::DEVICE.device_violations(), EffectSet::PURE);
-        assert_eq!(
-            EffectSet::DEVICE
-                .union(EffectSet::ALLOC)
-                .union(EffectSet::SUSPEND)
-                .union(EffectSet::FS)
-                .union(EffectSet::NET)
-                .device_violations(),
-            EffectSet::ALLOC.union(EffectSet::SUSPEND).union(EffectSet::FS).union(EffectSet::NET)
-        );
-        assert_eq!(EffectSet::ALLOC.device_violations(), EffectSet::PURE);
     }
 
     #[test]

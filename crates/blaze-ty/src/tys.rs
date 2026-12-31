@@ -1158,10 +1158,6 @@ impl Tys {
         self.intern_ty(ty::CLOSURE, def.0, args.node().bits())
     }
 
-    pub fn coroutine_closure(&mut self, def: Def, args: List) -> Ty {
-        self.intern_ty(ty::CORO_CLOSURE, def.0, args.node().bits())
-    }
-
     pub fn coroutine(&mut self, def: Def, args: List) -> Ty {
         self.intern_ty(ty::COROUTINE, def.0, args.node().bits())
     }
@@ -1320,15 +1316,6 @@ impl Tys {
         Pred(self.intern_ty(kind, a, b).0)
     }
 
-    /// `args[0]: Trait<args[1..]>`.
-    pub fn pred_trait(&mut self, def: Def, args: List) -> Pred {
-        self.pred(ty::P_TRAIT, def.0, args.node().bits())
-    }
-
-    pub fn pred_not_trait(&mut self, def: Def, args: List) -> Pred {
-        self.pred(ty::P_NOT_TRAIT, def.0, args.node().bits())
-    }
-
     /// `alias == term` as a clause (rustc's `ProjectionPredicate`); `alias` is an alias type
     /// or an unevaluated const.
     pub fn pred_projection(&mut self, alias: Arg, term: Arg) -> Pred {
@@ -1340,29 +1327,13 @@ impl Tys {
         self.pred(ty::P_REGION_OUTLIVES, longer.node().bits(), shorter.node().bits())
     }
 
-    pub fn pred_type_outlives(&mut self, t: Ty, r: Region) -> Pred {
-        self.pred(ty::P_TYPE_OUTLIVES, t.node().bits(), r.node().bits())
-    }
-
     pub fn pred_well_formed(&mut self, a: Arg) -> Pred {
         self.pred(ty::P_WELL_FORMED, a.0, 0)
-    }
-
-    pub fn pred_const_has_type(&mut self, c: Const, t: Ty) -> Pred {
-        self.pred(ty::P_CONST_HAS_TYPE, c.node().bits(), t.node().bits())
-    }
-
-    pub fn pred_const_evaluatable(&mut self, c: Const) -> Pred {
-        self.pred(ty::P_CONST_EVALUATABLE, c.node().bits(), 0)
     }
 
     /// `a <: b`.
     pub fn pred_subtype(&mut self, a: Ty, b: Ty) -> Pred {
         self.pred(ty::P_SUBTYPE, a.node().bits(), b.node().bits())
-    }
-
-    pub fn pred_coerce(&mut self, a: Ty, b: Ty) -> Pred {
-        self.pred(ty::P_COERCE, a.node().bits(), b.node().bits())
     }
 
     pub fn pred_alias_eq(&mut self, a: Arg, b: Arg) -> Pred {
@@ -1373,20 +1344,8 @@ impl Tys {
         self.pred(ty::P_ALIAS_SUB, a.node().bits(), b.node().bits())
     }
 
-    pub fn pred_dyn_compatible(&mut self, def: Def) -> Pred {
-        self.pred(ty::P_DYN_COMPATIBLE, def.0, 0)
-    }
-
     pub fn pred_normalizes_to(&mut self, alias: Arg, term: Arg) -> Pred {
         self.pred(ty::P_NORMALIZES_TO, alias.0, term.0)
-    }
-
-    pub fn pred_const_equate(&mut self, a: Const, b: Const) -> Pred {
-        self.pred(ty::P_CONST_EQUATE, a.node().bits(), b.node().bits())
-    }
-
-    pub fn pred_ambiguous(&mut self) -> Pred {
-        self.pred(ty::P_AMBIGUOUS, 0, 0)
     }
 }
 
