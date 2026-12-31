@@ -5,13 +5,10 @@
 //! BLAKE3 [`Hasher`]. Closing the session with [`Tracked::seal`] yields an unforgeable,
 //! snapshot-branded, linear [`KeyProof<'s, G>`]:
 //!
-//! - **Sealed grain hierarchy** ([`Grain`] / [`ItemGrain`]): separates item-level grains
-//!   ([`SigGrain`], [`BodyGrain`], [`MacroGrain`]) from whole-bundle artifacts ([`BundleGrain`]).
-//!   [`BundleGrain`] deliberately does not implement [`ItemGrain`], so [`TrackedStore::put_item`]
-//!   cannot accept a bundle-grained proof.
-//! - **Linear consumption** (``): [`KeyProof`] is neither `Copy` nor `Clone` and
-//!   must be consumed either by a grain-matching [`TrackedStore`] write or by an explicit
-//!   [`KeyProof::discard`] on an error or hole path.
+//! - **Sealed grain hierarchy** ([`Grain`]): separates item-level body and macro grains
+//!   from whole-bundle artifacts ([`BundleGrain`]).
+//! - **Linear consumption**: [`KeyProof`] is neither `Copy` nor `Clone`; callers explicitly
+//!   discard it on an error or hole path.
 //! - **Explicit coarse keys** (`#[blaze::coarse_key]`): [`CoarseDigest`] marks digests that
 //!   deliberately aggregate inputs coarser than a single item.
 
@@ -21,7 +18,7 @@ use core::{fmt, marker::PhantomData};
 
 use blaze_ids::{ContentId, Hasher};
 
-use crate::{proof::Snapshot, store::Put};
+use crate::proof::Snapshot;
 
 mod sealed {
     pub trait Sealed {}
@@ -29,25 +26,14 @@ mod sealed {
 
 /// The compilation grain a [`Tracked`] session records reads for.
 ///
-/// Sealed so only blaze's own grain tokens exist, and partitioned by [`ItemGrain`] so coarse
-/// [`BundleGrain`] proofs cannot reach item-level store writes.
+/// Sealed so only blaze's own grain tokens exist.
 pub trait Grain: sealed::Sealed + Copy + 'static {
     /// BLAKE3 domain string separating this grain's read digests and keys from every other grain.
     const DOMAIN: &'static str;
-    /// `true` for item-level grains ([`SigGrain`], [`BodyGrain`], [`MacroGrain`]); `false` for
+    /// `true` for item-level grains ([`BodyGrain`], [`MacroGrain`]); `false` for
     /// [`BundleGrain`].
     const IS_ITEM: bool;
 }
-
-/// Marker sub-trait for item-level compilation grains.
-///
-/// Implemented only for [`SigGrain`], [`BodyGrain`], and [`MacroGrain`] — deliberately not for
-/// [`BundleGrain`].
-pub trait ItemGrain: Grain {}
-
-/// Grain for item signatures and surface facts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SigGrain;
 
 /// Grain for item bodies (functions, consts, statics).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,19 +43,13 @@ pub struct BodyGrain;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MacroGrain;
 
-/// Coarse grain for bundle-level artifacts. Deliberately does not implement [`ItemGrain`].
+/// Coarse grain for bundle-level artifacts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BundleGrain;
 
-impl sealed::Sealed for SigGrain {}
 impl sealed::Sealed for BodyGrain {}
 impl sealed::Sealed for MacroGrain {}
 impl sealed::Sealed for BundleGrain {}
-
-impl Grain for SigGrain {
-    const DOMAIN: &'static str = "blaze-keyed tracked sig 1";
-    const IS_ITEM: bool = true;
-}
 
 impl Grain for BodyGrain {
     const DOMAIN: &'static str = "blaze-keyed tracked body 1";
@@ -85,10 +65,6 @@ impl Grain for BundleGrain {
     const DOMAIN: &'static str = "blaze-keyed tracked bundle 1";
     const IS_ITEM: bool = false;
 }
-
-impl ItemGrain for SigGrain {}
-impl ItemGrain for BodyGrain {}
-impl ItemGrain for MacroGrain {}
 
 /// Explicit opt-in wrapper for a digest that intentionally aggregates inputs coarser than one item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -254,100 +230,18 @@ impl<'s, 'a, G: Grain, S: ?Sized> Tracked<'s, 'a, G, S> {
     }
 }
 
-/// Grain-gated store write interface: item writes require an [`ItemGrain`] [`KeyProof`], while
-/// bundle writes require a [`BundleGrain`] [`KeyProof`].
-pub trait TrackedStore {
-    type Error;
-
-    /// Low-level write seam invoked by [`put_item`](Self::put_item) and
-    /// [`put_bundle`](Self::put_bundle) after consuming the linear [`KeyProof`].
-    fn put_raw(
-        &mut self,
-        domain: &'static str,
-        key: ContentId,
-        reads_digest: ContentId,
-        payload: &[u8],
-    ) -> Result<Put, Self::Error>;
-
-    /// Writes an item-grained artifact, consuming its linear [`KeyProof<'s, G>`].
-    fn put_item<'s, G: ItemGrain>(
-        &mut self,
-        proof: KeyProof<'s, G>,
-        payload: &[u8],
-    ) -> Result<Put, Self::Error> {
-        let key = proof.key();
-        let reads_digest = proof.reads_digest();
-        proof.discard();
-        self.put_raw(G::DOMAIN, key, reads_digest, payload)
-    }
-
-    /// Writes a bundle-grained artifact, consuming its linear [`KeyProof<'s, BundleGrain>`].
-    fn put_bundle<'s>(
-        &mut self,
-        proof: KeyProof<'s, BundleGrain>,
-        payload: &[u8],
-    ) -> Result<Put, Self::Error> {
-        let key = proof.key();
-        let reads_digest = proof.reads_digest();
-        proof.discard();
-        self.put_raw(BundleGrain::DOMAIN, key, reads_digest, payload)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use alloc::vec::Vec;
-
     use blaze_ids::ContentId;
 
     use crate::{
         proof::scope,
-        store::Put,
-        tracked::{
-            BodyGrain, BundleGrain, CoarseDigest, Grain, MacroGrain, ReadError, SigGrain, Tracked,
-            TrackedStore,
-        },
+        tracked::{BodyGrain, BundleGrain, CoarseDigest, Grain, MacroGrain, ReadError, Tracked},
     };
 
     struct StubSource {
         answer_a: u32,
         answer_b: u32,
-    }
-
-    #[derive(Debug, PartialEq, Eq)]
-    struct StoredEntry {
-        domain: &'static str,
-        key: ContentId,
-        reads_digest: ContentId,
-        payload: Vec<u8>,
-    }
-
-    #[derive(Default)]
-    struct MemoryTrackedStore {
-        entries: Vec<StoredEntry>,
-    }
-
-    impl TrackedStore for MemoryTrackedStore {
-        type Error = ();
-
-        fn put_raw(
-            &mut self,
-            domain: &'static str,
-            key: ContentId,
-            reads_digest: ContentId,
-            payload: &[u8],
-        ) -> Result<Put, Self::Error> {
-            if let Some(existing) =
-                self.entries.iter().find(|entry| entry.domain == domain && entry.key == key)
-            {
-                if existing.reads_digest == reads_digest && existing.payload.as_slice() == payload {
-                    return Ok(Put::Same);
-                }
-                return Ok(Put::Other);
-            }
-            self.entries.push(StoredEntry { domain, key, reads_digest, payload: payload.to_vec() });
-            Ok(Put::Written)
-        }
     }
 
     fn cid(label: &[u8]) -> ContentId {
@@ -412,7 +306,6 @@ mod tests {
 
     #[test]
     fn deterministic_reads_digest_and_key_for_all_grains() {
-        assert!(SigGrain::IS_ITEM);
         assert!(BodyGrain::IS_ITEM);
         assert!(MacroGrain::IS_ITEM);
         assert!(!BundleGrain::IS_ITEM);
@@ -423,14 +316,10 @@ mod tests {
         let key_b = cid(b"fact-b");
         let ans_b = cid(b"ans-b");
 
-        let sig1 = run_sample::<SigGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
-        let sig2 = run_sample::<SigGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
-        assert_eq!(sig1, sig2);
-        assert_eq!(sig1.2, 2);
-
         let body1 = run_sample::<BodyGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
         let body2 = run_sample::<BodyGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
         assert_eq!(body1, body2);
+        assert_eq!(body1.2, 2);
 
         let mac1 = run_sample::<MacroGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
         let mac2 = run_sample::<MacroGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
@@ -440,7 +329,7 @@ mod tests {
         let bun2 = run_sample::<BundleGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
         assert_eq!(bun1, bun2);
 
-        let all = [sig1, body1, mac1, bun1];
+        let all = [body1, mac1, bun1];
         for (i, left) in all.iter().enumerate() {
             for right in &all[i + 1..] {
                 assert_ne!(left.0, right.0, "distinct grains must produce distinct keys");
@@ -478,9 +367,9 @@ mod tests {
         assert_ne!(base.0, diff_answer.0);
         assert_ne!(base.1, diff_answer.1);
 
-        let sig_same_reads = run_sample::<SigGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
-        assert_ne!(base.0, sig_same_reads.0);
-        assert_ne!(base.1, sig_same_reads.1);
+        let macro_same_reads = run_sample::<MacroGrain>(subject, 1, key_a, ans_a, 2, key_b, ans_b);
+        assert_ne!(base.0, macro_same_reads.0);
+        assert_ne!(base.1, macro_same_reads.1);
 
         let swapped_order = run_sample::<BodyGrain>(subject, 2, key_b, ans_b, 1, key_a, ans_a);
         assert_ne!(base.0, swapped_order.0);
@@ -513,59 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn tracked_store_put_item_and_put_bundle() {
-        let src = StubSource { answer_a: 1, answer_b: 2 };
-        let mut store = MemoryTrackedStore::default();
-        let body_subject = cid(b"fn-main");
-        let bundle_subject = cid(b"crate-bundle");
-        let fk = cid(b"dep-sig");
-        let ans = cid(b"dep-sig-v1");
-
-        scope(|snap| {
-            let mut body = Tracked::<'_, '_, BodyGrain, StubSource>::new(snap, &src, body_subject);
-            let _ = body.read(4, fk, |s| (s.answer_a, ans));
-            let body_proof = body.seal(body_subject);
-            let expected_body_key = body_proof.key();
-            let expected_body_reads = body_proof.reads_digest();
-            assert_eq!(store.put_item(body_proof, b"body-ir"), Ok(Put::Written));
-
-            let mut body_again =
-                Tracked::<'_, '_, BodyGrain, StubSource>::new(snap, &src, body_subject);
-            let _ = body_again.read(4, fk, |s| (s.answer_a, ans));
-            let body_proof_again = body_again.seal(body_subject);
-            assert_eq!(store.put_item(body_proof_again, b"body-ir"), Ok(Put::Same));
-
-            let mut bundle =
-                Tracked::<'_, '_, BundleGrain, StubSource>::new(snap, &src, bundle_subject);
-            let _ = bundle.read(5, fk, |s| (s.answer_b, ans));
-            let bundle_proof = bundle.seal(bundle_subject);
-            let expected_bundle_key = bundle_proof.key();
-            let expected_bundle_reads = bundle_proof.reads_digest();
-            assert_eq!(store.put_bundle(bundle_proof, b"bundle-bytes"), Ok(Put::Written));
-
-            assert_eq!(store.entries.len(), 2);
-            assert_eq!(
-                store.entries[0],
-                StoredEntry {
-                    domain: BodyGrain::DOMAIN,
-                    key: expected_body_key,
-                    reads_digest: expected_body_reads,
-                    payload: b"body-ir".to_vec(),
-                }
-            );
-            assert_eq!(
-                store.entries[1],
-                StoredEntry {
-                    domain: BundleGrain::DOMAIN,
-                    key: expected_bundle_key,
-                    reads_digest: expected_bundle_reads,
-                    payload: b"bundle-bytes".to_vec(),
-                }
-            );
-        });
-    }
-
-    #[test]
     fn discard_and_coarse_digest() {
         let src = StubSource { answer_a: 99, answer_b: 0 };
         let subject = cid(b"abandoned");
@@ -573,7 +409,7 @@ mod tests {
         assert_eq!(coarse.as_content_id(), subject);
 
         scope(|snap| {
-            let mut tracked = Tracked::<'_, '_, SigGrain, StubSource>::new(snap, &src, subject);
+            let mut tracked = Tracked::<'_, '_, BodyGrain, StubSource>::new(snap, &src, subject);
             let _ = tracked.snap();
             let val = tracked.read(1, cid(b"k"), |s| (s.answer_a, cid(b"v")));
             assert_eq!(val, 99);

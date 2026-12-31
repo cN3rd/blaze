@@ -23,8 +23,8 @@
 //! - [`front`]: the seam the driver's host calls the front end through: key a unit, write a
 //!   surface or a body record; and [`front::Universe::answer`], the one lookup every side
 //!   answers a fact by.
-//! - [`tracked`]: tracked reads, grain-typed linear key proofs ([`tracked::KeyProof`]), explicit
-//!   coarse digests ([`tracked::CoarseDigest`]), and grain-gated store writes.
+//! - [`tracked`]: tracked reads, grain-typed linear key proofs ([`tracked::KeyProof`]), and
+//!   explicit coarse digests ([`tracked::CoarseDigest`]).
 //!
 //! Nothing here does IO, and nothing here depends on the daemon, the query engine or the old
 //! store.

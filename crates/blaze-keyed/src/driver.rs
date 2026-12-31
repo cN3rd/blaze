@@ -496,8 +496,7 @@ pub enum Effect<'d> {
         universe: &'d [TableRef],
         made: &'d [Fact],
     },
-    /// Run `task` over `universe` and `made` (as [`Effect::Answer`]'s): on the local pool, or,
-    /// when `remote`, through the executor's [`RemoteService`](crate::exec::RemoteService).
+    /// Run `task` over `universe` and `made` (as [`Effect::Answer`]'s), locally or remotely.
     /// `bytes`: a plan task's ask, a code task's plan record; empty for the others. `plans`: the
     /// plan records a code task reads (its callees', sorted by instance), which the host reads
     /// at their addresses; empty for the others.
