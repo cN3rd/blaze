@@ -1108,7 +1108,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     /// stack of the levels open (so a definition's nesting costs the frame, not the thread's
     /// stack); past [`DEPTH_BOUND`] it stops.
     fn read(&mut self, c: Cur<'f>, mode: Mode, depth: usize) -> Result<(), Stop> {
-        { self.read_in(c, mode, depth) }
+        self.read_in(c, mode, depth)
     }
 
     fn read_in(&mut self, mut c: Cur<'f>, mode: Mode, depth: usize) -> Result<(), Stop> {

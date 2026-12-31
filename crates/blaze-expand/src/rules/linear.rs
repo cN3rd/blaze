@@ -397,7 +397,7 @@ impl Values for Flat<'_> {
 /// Whether two bindings are the same values: every binder's node, and under it every
 /// iteration's. The oracle's comparison of the two matchers.
 pub(crate) fn same<A: Values>(a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>) -> bool {
-    { same_in(a, b, binders, view) }
+    same_in(a, b, binders, view)
 }
 
 fn same_in<A: Values>(a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>) -> bool {
@@ -643,7 +643,7 @@ pub(crate) fn match_(
     view: &mut View<'_>,
     m: &mut Linear<'_>,
 ) -> Result<Outcome, Refused> {
-    { match_in(engine, arm_idx, view, m) }
+    match_in(engine, arm_idx, view, m)
 }
 
 fn match_in(

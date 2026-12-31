@@ -431,7 +431,7 @@ fn concat(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
 /// `concat_bytes!`: byte and byte string literals, and arrays (`[1, b'a']`, `[b'a'; 3]`) of
 /// byte and `u8` literals, as one byte string literal (rustc's `expand_concat_bytes`).
 fn concat_bytes(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
-    { concat_bytes_in(args, out) }
+    concat_bytes_in(args, out)
 }
 
 fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {

@@ -42,7 +42,7 @@ impl Buf {
     /// Reserve the full write before appending characters or repeated fragments.
     pub(crate) fn check_output(&mut self, additional: usize) -> Result<(), StreamError> {
         crate::limit::check_table::<u8>(self.len(), additional, Table::Text)?;
-        { self.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text }) }
+        self.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text })
     }
 
     fn check_literal(&mut self, additional: usize) -> Result<(), LitError> {

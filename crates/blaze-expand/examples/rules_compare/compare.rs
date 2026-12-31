@@ -69,6 +69,7 @@ fn benchmark_counts_round_only_at_the_final_sum() {
 }
 
 /// The first place two expansions differ: `then` the expected, `now` the one checked.
+#[cfg(test)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Difference {
     /// One expanded and the other stopped, or they stopped with different errors.
@@ -106,6 +107,7 @@ pub(crate) enum Difference {
     },
 }
 
+#[cfg(test)]
 impl fmt::Display for Difference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -172,6 +174,7 @@ fn outcome(result: &Result<Expanded, ExpandError>) -> String {
 }
 
 /// The first difference of `now` from `then`, if any.
+#[cfg(test)]
 pub(crate) fn compare(
     then: &Result<Expanded, ExpandError>,
     now: &Result<Expanded, ExpandError>,

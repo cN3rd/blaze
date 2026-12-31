@@ -854,11 +854,11 @@ impl TokenStream {
 
     /// Also report each matched pair, so a reader can index groups during validation.
     pub(crate) fn check_groups(&self, pair: impl FnMut(u32, u32)) -> Option<u32> {
-        { self.unbalanced_in(0..self.len(), pair) }
+        self.unbalanced_in(0..self.len(), pair)
     }
 
     pub(crate) fn unbalanced_range(&self, range: core::ops::Range<usize>) -> Option<u32> {
-        { self.unbalanced_in(range, |_, _| {}) }
+        self.unbalanced_in(range, |_, _| {})
     }
 
     fn unbalanced_in(

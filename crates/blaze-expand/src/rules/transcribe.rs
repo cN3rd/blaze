@@ -94,7 +94,7 @@ impl Scratch {
     }
 
     fn push_stack(&mut self, entry: Entry) -> Result<(), Bound> {
-        { push_match(&mut self.stack, entry) }
+        push_match(&mut self.stack, entry)
     }
 
     /// The expansion back to `mark`, and the contexts made since forgotten.

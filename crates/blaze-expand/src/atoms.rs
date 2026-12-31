@@ -502,7 +502,7 @@ impl AtomsBuilder {
     /// [`AtomsBuilder::intern`] of text given as bytes that are a whole `str` (a stream's own
     /// [`TokenStream::bytes_at`]).
     fn intern_bytes(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
-        { self.intern_bytes_in(kind, text) }
+        self.intern_bytes_in(kind, text)
     }
 
     fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
