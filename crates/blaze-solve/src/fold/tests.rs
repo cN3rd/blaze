@@ -37,10 +37,9 @@ fn param_refusal_names_its_caller() {
     }
 
     // Refused: no argument for `Param(0)`; the refusal names this line.
-    let (caller, got) = (
-        core::panic::Location::caller(),
-        import(&mut tys, &mut s, p, Ty(0), Inst { args: &[], bound: &[] }),
-    );
+    let caller = core::panic::Location::caller();
+    let call_line = line!() + 1;
+    let got = import(&mut tys, &mut s, p, Ty(0), Inst { args: &[], bound: &[] });
     let Err(SolveError::Malformed(Malformed::Param {
         index: 0,
         args: 0,
@@ -54,7 +53,7 @@ fn param_refusal_names_its_caller() {
         );
     };
     assert_eq!(at.file(), caller.file(), "the refusal names {at}, not this test's call");
-    assert_eq!(at.line(), caller.line(), "the refusal names {at}, not this test's call");
+    assert_eq!(at.line(), call_line, "the refusal names {at}, not this test's call");
 }
 
 /// A shared bound-variable node denotes the surrounding binder in the tuple, but a
