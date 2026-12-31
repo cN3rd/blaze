@@ -133,12 +133,6 @@ impl Effects {
         self.lines
     }
 
-    /// Every payload in this batch's rows segment, grouped by kind and record, with the name needed to
-    /// interpret its references when building the segment's reach index.
-    pub fn row_records(&self) -> &[(Name, Key)] {
-        &self.buffers.records
-    }
-
     /// The root's bytes.
     pub fn root(&self) -> &[u8] {
         self.buffers
