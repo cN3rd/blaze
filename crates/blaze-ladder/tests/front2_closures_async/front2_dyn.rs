@@ -1619,7 +1619,7 @@ fn main() {
 
 mod box_dyn_supertrait_dispatch {
 
-    use blaze_ladder::run::NewFront;
+
 
 
 

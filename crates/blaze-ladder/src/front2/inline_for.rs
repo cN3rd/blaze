@@ -4752,7 +4752,7 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
 #[cfg(test)]
 mod tests {
 
-use super::{FieldLayouts, FieldSpec, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, parse_tag_attr_str, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower, write_kebab_case, write_screaming_case, write_snake_case};
+use super::{FieldLayouts, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, parse_tag_attr_str, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower, write_kebab_case, write_screaming_case, write_snake_case};
     use crate::refusal::SourceFile;
     use crate::run::{NewFront, RunError, run};
     use blaze_typeck::zir::{Refused, Types, no_const_arg};
