@@ -1202,11 +1202,6 @@ impl<'b> OutputsRef<'b> {
         (0..n).map_while(move |_| c_tree_entry(bytes, &mut cur).ok())
     }
 
-    /// The folder and environment of request `request`, when it is a process tree's.
-    pub fn c_tree(&self, request: u32) -> Option<CTreeRef<'b>> {
-        self.c_trees().find(|tree| tree.request == request)
-    }
-
     /// How many `OUT_DIR` states the requests saw.
     pub fn c_state_count(&self) -> u32 {
         self.c_states.1
