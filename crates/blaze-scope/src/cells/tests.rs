@@ -769,41 +769,6 @@ fn a_use_of_a_builtin_type_after_a_local_prelude() {
     assert!(matches!(outcome(&bad, primitive, 0), Outcome::Failed(Unresolved::NotFound)), "the control: {:?}", outcome(&bad, primitive, 0));
 }
 
-/// Every import's outcome against the reference on the WIDE distribution (an extern prelude, a
-/// foreign standard prelude, plain first segments): `Outside` answers (a crate this core does
-/// not see) and imports with an R6 error (the program is an error; the reference keeps its own
-/// order's answer) are counted apart, the rest must be equal.
-fn compare_wide(w: &World, root: ItemKey, c: &Cells<'static, N>) -> Result<[u64; 3], String> {
-    let reference = reference_imports(w, root);
-    // equal, outside, R6 errors
-    let mut seen = [0u64; 3];
-    for (&m, d) in w.decls.iter() {
-        for i in 0..u32::try_from(d.uses.len()).expect("fixture fits u32") {
-            let got = c.outcome(m, i);
-            if got == Some(Outcome::Outside) {
-                seen[1] += 1;
-                continue;
-            }
-            if c.import_has_r6(m, i) {
-                seen[2] += 1;
-                continue;
-            }
-            let want = reference.get(&(m, i)).copied();
-            let ok = match (got, want) {
-                (Some(Outcome::Named(a)), Some(Imp::Named(b))) => a.iter().zip(b.iter()).all(|(x, y)| *x == y.map(|y: B| (y.def, y.vis))),
-                (Some(Outcome::Glob(a)), Some(Imp::Glob(b))) => a == b,
-                (Some(Outcome::Failed(a)), Some(Imp::Failed(b))) => same_why(a, b),
-                _ => false,
-            };
-            if !ok {
-                let u = &d.uses[i as usize];
-                return Err(format!("the reference says {want:?}, the cells {got:?}: import {i} ({:?} {:?} {:?}) of {m:x}", u.path.kind, u.path.segments, u.leaf));
-            }
-            seen[0] += 1;
-        }
-    }
-    Ok(seen)
-}
 
 
 

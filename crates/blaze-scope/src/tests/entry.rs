@@ -60,13 +60,6 @@ impl SourceTexts<'static> for Inventory {
     }
 }
 
-impl Inventory {
-    fn try_resolve(&self, std: StdIs) -> Result<Names<'static>, NamesError<'static>> {
-        let krate = caller("/pkg/src/lib.rs", std);
-        resolve_crates(&[krate], Sysroot::default(), self, &Serial, crate::tests::retained())
-    }
-
-}
 
 const ANSWER: &str = "pub fn answer() {}";
 
@@ -564,13 +557,4 @@ fn raw_ident_macro_call_strips_r_hash_prefix() {
         scoped.resolve("r#missing", PathAt::default(), ProcKind::FnLike).is_err(),
         "unknown raw-ident macro path must still fail resolution"
     );
-}
-
-/// A caller crate of Rust 2024 rooted at `root`, its `std` as `std` says.
-pub(super) fn caller(root: &'static str, std: StdIs) -> CrateInput<'static> {
-    let mut krate = input("caller", root, &[]);
-    krate.edition = Edition::E2024;
-    krate.implicit.std = std;
-    krate.implicit.prelude = Prelude::Rust(edition::Edition::Edition2024);
-    krate
 }

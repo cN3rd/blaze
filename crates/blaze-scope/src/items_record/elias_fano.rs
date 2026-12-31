@@ -225,9 +225,6 @@ impl<'a> EliasFanoView<'a> {
         Ok(view)
     }
 
-    pub(super) fn len(&self) -> usize {
-        self.n
-    }
 
     pub(super) fn is_empty(&self) -> bool {
         self.n == 0
