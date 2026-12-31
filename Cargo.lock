@@ -1000,8 +1000,8 @@ version = "0.0.0"
 dependencies = [
  "blaze-cfg-layout",
  "blaze-enc-a64",
- "blaze-sim",
  "blaze-tier",
+ "proptest",
 ]
 
 [[package]]

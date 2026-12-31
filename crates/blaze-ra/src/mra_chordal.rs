@@ -1132,8 +1132,6 @@ pub mod testing {
     #[cfg(test)]
     use crate::{mfunc::VecAluOp, mra::allocate_mfunc};
     #[cfg(test)]
-    use blaze_sim::{Broke, Config, Tape};
-    #[cfg(test)]
     use blaze_tier::RegSet;
 
     use super::{AllocLoc, ChordalRaStats, NONE, PReg, RegBank, VRegMeta, Vec};
@@ -2003,18 +2001,6 @@ pub mod testing {
         }
     }
 
-    #[cfg(test)]
-    impl From<FixtureError> for Broke {
-        fn from(error: FixtureError) -> Self {
-            let message = alloc::format!("{error:?}");
-            if matches!(error, FixtureError::Input(_)) {
-                Broke::Harness(message)
-            } else {
-                Broke::Oracle(message)
-            }
-        }
-    }
-
     #[cfg(feature = "test-support")]
     pub fn allocated_loop(shape: Shape) -> Result<(MFunc, MRaOut), FixtureError> {
         let mut input = fixture(shape);
@@ -2431,26 +2417,38 @@ pub mod testing {
         let out = must_ok(check_fixture(&mut fixture(peak), peak));
         assert!(out.stats.vregs_rematerialized > 0);
         assert!(out.stats.spill_slots_used > 0);
-        blaze_sim::check(Config::cases(160), |tape: &Tape| -> Result<(), Broke> {
-            let call = match tape.int_in(0u8..=2, "call convention") {
+    }
+
+    #[cfg(test)]
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(160))]
+        #[test]
+        fn random_pressure_and_cfgs_preserve_assignments(
+            convention in 0u8..=2,
+            clobbers in proptest::num::u64::ANY,
+            gprs in 0..=42u16,
+            fps in 0..=36u16,
+            rounds in 1..=9u16,
+            arms in 0..=7u8,
+            nested in proptest::bool::ANY,
+            fixed in proptest::bool::ANY,
+            reserved in proptest::bool::ANY,
+        ) {
+            let call = match convention {
                 0 => None,
                 1 => Some(CallClobbers::C_ABI_ARM64),
-                _ => Some(CallClobbers {
-                    clobbered: RegSet(tape.next_u64("IPRA clobbers") & !(1u64 << 31)),
-                }),
+                _ => Some(CallClobbers { clobbered: RegSet(clobbers & !(1u64 << 31)) }),
             };
             let shape = Shape {
-                gprs: tape.int_in(0..=42, "live GPRs"),
-                fps: tape.int_in(0..=36, "live FPs"),
-                rounds: tape.int_in(1..=9, "loop trips"),
-                arms: tape.int_in(0..=7, "dispatch arms"),
-                nested: tape.coin("nested loop"),
-                call,
-                fixed: tape.coin("fixed return hint"),
-                reserved: if tape.coin("reserved x22") { 1 << 22 } else { 0 },
+                gprs, fps, rounds, arms, nested, call, fixed,
+                reserved: if reserved { 1 << 22 } else { 0 },
             };
-            check_fixture(&mut fixture(shape), shape)?;
-            Ok(())
-        });
+            proptest::prop_assert_eq!(
+                check_fixture(&mut fixture(shape), shape)
+                    .map(|_| ())
+                    .map_err(|error| alloc::format!("{error:?}")),
+                Ok(()),
+            );
+        }
     }
 }

@@ -23,7 +23,7 @@ blaze-tier.workspace = true
 test-support = []
 
 [dev-dependencies]
-blaze-sim.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true
