@@ -1154,7 +1154,6 @@ dependencies = [
  "papaya",
  "parking_lot 0.13.0",
  "parser",
- "proptest",
  "rand",
  "rand_xoshiro",
  "rustc_lexer",
