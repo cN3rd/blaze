@@ -11,6 +11,10 @@
 //!   section 3).
 
 #![feature(random)]
+#![cfg_attr(
+    test,
+    expect(internal_features, reason = "SipHash reference tests use the nightly SipHasher13")
+)]
 #![cfg_attr(test, feature(hashmap_internals))]
 #![deny(unsafe_code)]
 
