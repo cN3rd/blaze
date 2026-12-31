@@ -149,7 +149,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody {
                                 what: "PGO call site outside the instruction domain",
                             });
                         };
-                        { sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w }) }
+                        sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w })
                     }
                 }
             }

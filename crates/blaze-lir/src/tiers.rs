@@ -78,29 +78,6 @@ impl Tier for Text {
     }
 }
 
-/// The planted miscompile: a backend that emits the function's first `sub` as `add`.
-struct SubAsAdd;
-
-impl Tier for SubAsAdd {
-    fn name(&self) -> &'static str {
-        "a backend that emits the first `sub` as `add`"
-    }
-
-    fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome, String> {
-        let mut func = view.to_func_in();
-        if let Some(at) = func.ops.iter().position(|&it| it == Op::Sub.to_byte()) {
-            func.ops[at] = Op::Add.to_byte();
-        }
-        evaluated(func.view(), args)
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Plant {
-    None,
-    SubAsAdd,
-}
-
 /// The generator's own contract: every program it makes builds and verifies.
 fn verifies(tape: &Tape) -> Result<(), Broke> {
     match program(tape) {
@@ -129,7 +106,7 @@ fn a_value_made_by_a_terminator_stays_in_its_block() {
 }
 
 /// Every tier runs a random program as the evaluator runs the built function.
-fn tiers_agree(tape: &Tape, plant: Plant) -> Result<(), Broke> {
+fn tiers_agree(tape: &Tape) -> Result<(), Broke> {
     let generated = program(tape)
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = generated.func().view();
@@ -140,12 +117,8 @@ fn tiers_agree(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     if let Outcome::Undefined { .. } = reference {
         return Err(Broke::Harness(format!("a generated program is undefined: {reference:?}")));
     }
-    let planted: &[&dyn Tier] = match plant {
-        Plant::None => &[],
-        Plant::SubAsAdd => &[&SubAsAdd],
-    };
     let tiers: [&dyn Tier; 2] = [&Record, &Text];
-    for tier in tiers.iter().chain(planted) {
+    for tier in tiers {
         let outcome = tier
             .run(view, args)
             .map_err(|why| Broke::Harness(format!("{}: {why}", tier.name())))?;
@@ -163,7 +136,7 @@ fn tiers_agree(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 /// The refinement: every LIR tier produces the exact same outcome as the reference LIR evaluator on generated well-formed programs.
 #[test]
 fn every_tier_agrees_with_the_evaluator() {
-    blaze_sim::check(Config::cases(512), |tape| tiers_agree(tape, Plant::None));
+    blaze_sim::check(Config::cases(512), tiers_agree);
 }
 
 /// `f(params) = body(params)`, returning the one value `body` gives, of type `ret`.

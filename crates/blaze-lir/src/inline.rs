@@ -271,19 +271,7 @@ pub fn inline_trivial(
     bodies: &dyn Bodies,
     bound: Bound,
 ) -> Result<Inlined, InlineError> {
-    inline_as(view, root, bodies, bound, false)
-}
-
-/// [`inline_trivial`] with a planted bug (test builds only): the first spliced call's first two
-/// arguments are swapped.
-#[cfg(test)]
-pub(crate) fn inline_swapping_first_args(
-    view: View<'_>,
-    root: BodyId,
-    bodies: &dyn Bodies,
-    bound: Bound,
-) -> Result<Inlined, InlineError> {
-    inline_as(view, root, bodies, bound, true)
+    inline_as(view, root, bodies, bound)
 }
 
 fn inline_as(
@@ -291,11 +279,10 @@ fn inline_as(
     root: BodyId,
     bodies: &dyn Bodies,
     bound: Bound,
-    swap: bool,
 ) -> Result<Inlined, InlineError> {
     let mut summaries: Map<BodyId, FnSummary, FixedState> = new_map();
     let (nodes, children) = plan_trivial(view, root, bodies, bound, &mut summaries)?;
-    let (func, _imported) = emit(&nodes, &children, bodies, false, swap)?;
+    let (func, _imported) = emit(&nodes, &children, bodies, false)?;
     let mut read = guard_vec(alloc::vec::Vec::new());
     let count = nodes.len().saturating_sub(1);
     read.try_reserve_exact(count).map_err(|cause| {
@@ -363,7 +350,7 @@ pub(crate) fn inline_guided_with_base_cache(
     local: &mut Map<BodyId, FnSummary, FixedState>,
 ) -> Result<GuidedInlined, InlineError> {
     let (nodes, children) = plan_guided(view, root, bodies, weights, policy, base, local)?;
-    let (func, imported_refs) = emit(&nodes, &children, bodies, policy.allow_external_refs, false)?;
+    let (func, imported_refs) = emit(&nodes, &children, bodies, policy.allow_external_refs)?;
     let mut read = Vec::with_capacity(nodes.len().saturating_sub(1));
     read.extend(nodes.iter().skip(1).map(|node| node.id));
     read.sort_unstable();
@@ -3182,7 +3169,6 @@ fn emit(
     children: &Map<(u32, usize), u32, FixedState>,
     bodies: &dyn Bodies,
     allow_external_refs: bool,
-    swap: bool,
 ) -> Result<(Func, Vec<ImportedRef>), InlineError> {
     let alloc = &::alloc::alloc::Global;
 
@@ -3412,18 +3398,12 @@ fn emit(
         }
         let (parents, rest) = frames.split_at_mut(child);
         let values = &mut rest.first_mut().ok_or(missing(node.site, "missing child frame"))?.values;
-        let plant = cfg!(test) && swap && child == 1 && site.args.len() >= 2;
         for (k, &arg) in site.args.iter().enumerate() {
             let value = values.get_mut(k).ok_or(missing(node.site, "missing argument slot"))?;
             if *value == NONE {
-                let source = if plant && k < 2 {
-                    *site.args.get(1 - k).ok_or(missing(node.site, "missing swapped argument"))?
-                } else {
-                    arg
-                };
                 *value = *parents
                     .get(parent)
-                    .and_then(|p| p.values.get(index(source)))
+                    .and_then(|p| p.values.get(index(arg)))
                     .ok_or(missing(node.site, "invalid argument source"))?;
             }
         }

@@ -71,6 +71,7 @@ impl Format {
     pub const fn sign(self) -> u128 {
         1 << (self.width() - 1)
     }
+    #[cfg(test)]
     const fn inf(self, negative: bool) -> u128 {
         (if negative { self.sign() } else { 0 }) | (low(self.exp) << self.frac)
     }
