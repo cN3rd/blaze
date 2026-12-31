@@ -166,8 +166,6 @@ impl Hooks {
     pub const TRACE: Hooks = Hooks(1 << 0);
     /// Exact call counts and times.
     pub const COUNTS: Hooks = Hooks(1 << 1);
-    /// A breakpoint: the calling thread parks with its stack for the viewer.
-    pub const BREAK: Hooks = Hooks(1 << 2);
     /// One call in N recorded with its stack.
     pub const SAMPLE: Hooks = Hooks(1 << 3);
     /// Every hook there is: a viewer's request naming another bit is refused.

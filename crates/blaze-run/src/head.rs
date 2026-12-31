@@ -416,12 +416,6 @@ impl<'r> Head<'r> {
         Asks { bytes: asks.get(row.start * ASK..(row.start + row.count) * ASK).unwrap_or_default() }
     }
 
-    /// Pushes every row's [`Kept`] to `out` in test id order: the `kept` that
-    /// [`Plan::decide`](crate::plan::Plan::decide) takes, sorted as it requires.
-    pub fn kept_into(&self, out: &mut impl Extend<Kept>) {
-        out.extend(self.rows().map(|row| row.kept));
-    }
-
     /// The read table: each read any test asked and the digest it answered, by name.
     pub fn reads(&self) -> impl Iterator<Item = (ReadName, ReadDigest)> {
         let reads: &'r [u8] = self.reads;
@@ -725,7 +719,7 @@ mod tests {
             fail_fast: crate::plan::FailFast::Off,
         };
         let mut kept = Vec::new();
-        head.kept_into(&mut kept);
+        kept.extend(head.rows().map(|row| row.kept));
         let asked = [t0, t1, t2, t3].map(|test| Asked {
             test,
             path: "m::t",

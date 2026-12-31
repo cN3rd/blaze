@@ -97,14 +97,11 @@ pub struct Config {
     pub most_waiters: u32,
 }
 
-pub use blaze_code::Read;
-
 /// What the compiler made of one function: its fast-tier code record (written to the store by
-/// the compile's task before it ends), the slots its code calls through, and its read list.
+/// the compile's task before it ends), and the slots its code calls through.
 pub struct FastRecord {
     pub code: CodeRef,
     pub callees: Vec<SlotId>,
-    pub reads: Vec<Read>,
 }
 
 /// The fast tier's compiler: the type checker and codegen behind one call (the real one comes

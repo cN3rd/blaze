@@ -444,11 +444,6 @@ impl Tier {
         self.records.get(&slot)
     }
 
-    /// The functions whose optimized code absorbed the body with identity `code`.
-    pub fn callers_of(&self, code: CodeId) -> &[SlotId] {
-        self.inlined_into.get(&code).map_or(&[], |callers| callers.as_slice())
-    }
-
     pub fn running(&self) -> u32 {
         self.running
     }

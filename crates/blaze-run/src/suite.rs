@@ -138,33 +138,8 @@ impl Tests {
         self.dispatch_of(test).map(|dispatch| dispatch.kind())
     }
 
-    /// Append all affected tests in the same order as [`Self::affected`].
-    pub fn affected_dispatches(&self, changed: &[CodeId], out: &mut Vec<UnifiedDispatch>) {
-        let mut ids = Vec::new();
-        self.affected(changed, &mut ids);
-        for &test in ids.as_slice() {
-            if let Some(dispatch) = self.dispatch_of(test) {
-                out.push(dispatch);
-            }
-        }
-    }
-
-    /// Ignore completions whose dispatch no longer matches the suite declaration.
-    pub fn record_unified(
-        &mut self,
-        dispatch: UnifiedDispatch,
-        verdict: Verdict,
-        entered: &[CodeId],
-    ) -> bool {
-        if self.dispatches.get(&dispatch.test()) != Some(&dispatch) {
-            return false;
-        }
-        self.record_verified(dispatch.test(), verdict, entered);
-        true
-    }
-
-    /// Replace the record for an undeclared or default-unit test. Other policies require
-    /// [`Self::record_unified`]. Supply `entered` in sorted order, each body once.
+    /// Replace the record for an undeclared or default-unit test. Supply `entered` in
+    /// sorted order, each body once.
     pub fn record(&mut self, test: TestId, verdict: Verdict, entered: &[CodeId]) {
         if let Some(current) = self.dispatches.get(&test)
             && *current != UnifiedDispatch::from_facts(test, TestSignatureFacts::UNIT)

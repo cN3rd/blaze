@@ -574,11 +574,6 @@ impl JitScheduler {
         self.osr_urgency.get(&JobKey { run, symbol }).copied().unwrap_or(0)
     }
 
-    /// Current number of in-flight mid-loop OSR compilations.
-    pub fn osr_inflight(&self) -> usize {
-        self.osr_inflight
-    }
-
     /// Returns `true` if `(run, symbol)` is currently tracked in the Tier-0 pool or blocked table.
     pub fn is_compile_active(&self, run: RunId, symbol: Symbol) -> bool {
         let key = JobKey { run, symbol };
@@ -768,36 +763,10 @@ impl JitScheduler {
         }
     }
 
-    /// Driver callback after [`JitEffect::ResumeBlockedDemand`]: `symbol` failed while re-probing
-    /// in `Lazy`; emits [`JitEffect::FailDemand`] for every accumulated waiter.
-    pub fn fail_resumed_demand(
-        &mut self,
-        run: RunId,
-        symbol: Symbol,
-        why: DemandFailWhy,
-        out: &mut impl Extend<JitEffect>,
-    ) {
-        let key = JobKey { run, symbol };
-        if let Some(blk) = self.blocked.swap_remove(&key) {
-            for waiter in blk.waiters.iter().copied() {
-                out.extend([JitEffect::FailDemand { run, symbol, waiter, why }]);
-            }
-        }
-    }
-
     /// Driver callback after [`JitEffect::ResumeBlockedDemand`]: `symbol` now needs its own
     /// Tier-0 code compiled; transfers all its accumulated waiters into the `Demand` compile queue
     /// (attaching if already in-flight) and dispatches immediately.
-    pub fn promote_resumed_to_compile(
-        &mut self,
-        run: RunId,
-        symbol: Symbol,
-        out: &mut impl Extend<JitEffect>,
-    ) {
-        self.queue_resumed(run, symbol, None, out);
-    }
-
-    /// Like [`Self::promote_resumed_to_compile`], attaching an optional Tier-0 worker `affinity` hint.
+    /// Attaches an optional Tier-0 worker `affinity` hint.
     pub fn promote_resumed_to_compile_with_affinity(
         &mut self,
         run: RunId,
@@ -2384,7 +2353,7 @@ mod tests {
                     if settled.contains(&(run.0, symbol.0[0])) {
                         sched.wake_resumed(run, symbol, effects);
                     } else {
-                        sched.promote_resumed_to_compile(run, symbol, effects);
+                        sched.promote_resumed_to_compile_with_affinity(run, symbol, None, effects);
                     }
                 }
                 JitEffect::DispatchTierUp { worker, run, slot: _, symbol } => {
@@ -3882,7 +3851,7 @@ mod tests {
         );
         assert!(out.is_empty(), "inner loop (depth 1) must defer at urgency=1, got {out:?}");
         assert_eq!(sched.osr_urgency(run, s), 1);
-        assert_eq!(sched.osr_inflight(), 0);
+        assert_eq!(sched.osr_inflight, 0);
         assert!(sched.has_inflight(), "deferred OSR keeps scheduler active for tick escalation");
 
         // 2. Outer loop (`loop_depth = 0`, header 0) arrives: `urgency (1) > 0` dispatches outer FIRST!
@@ -3902,7 +3871,7 @@ mod tests {
             "outer request",
         );
         assert_eq!(out.as_slice(), &[JitEffect::DispatchOsr { run, slot, symbol: s, header: 0 }]);
-        assert_eq!(sched.osr_inflight(), 1);
+        assert_eq!(sched.osr_inflight, 1);
         out.clear();
 
         // 3. Duplicate request for outer loop (header 0) is singleflight-deduplicated.
@@ -3951,21 +3920,21 @@ mod tests {
             "outer finish",
         );
         assert_eq!(out.as_slice(), &[JitEffect::EmitOsrReady { run, slot, symbol: s, header: 0 }]);
-        assert_eq!(sched.osr_inflight(), 0);
+        assert_eq!(sched.osr_inflight, 0);
         out.clear();
 
         // 6. First heat tick escalates urgency `1 -> 2`: depth 1 (`2 > 1`) dispatches while depth 2 (`2 > 2` false) stays deferred!
         must_ok(sched.feed(None, JitEvent::Tick { now: Nanos(40) }, &mut out), "tick 1");
         assert_eq!(sched.osr_urgency(run, s), 2);
         assert_eq!(out.as_slice(), &[JitEffect::DispatchOsr { run, slot, symbol: s, header: 2 }]);
-        assert_eq!(sched.osr_inflight(), 1);
+        assert_eq!(sched.osr_inflight, 1);
         out.clear();
 
         // 7. Second heat tick escalates urgency `2 -> 3`: depth 2 (`3 > 2`) now dispatches!
         must_ok(sched.feed(None, JitEvent::Tick { now: Nanos(50) }, &mut out), "tick 2");
         assert_eq!(sched.osr_urgency(run, s), 3);
         assert_eq!(out.as_slice(), &[JitEffect::DispatchOsr { run, slot, symbol: s, header: 3 }]);
-        assert_eq!(sched.osr_inflight(), 2);
+        assert_eq!(sched.osr_inflight, 2);
         out.clear();
 
         // 8. Inner loop succeeds, deepest loop fails (no `EmitOsrReady` on failure).
@@ -3989,7 +3958,7 @@ mod tests {
             "deep fail",
         );
         assert!(out.is_empty());
-        assert_eq!(sched.osr_inflight(), 0);
+        assert_eq!(sched.osr_inflight, 0);
         assert!(!sched.has_inflight());
 
         // 9. `RunEnded` clears all OSR state for `run`.
@@ -4044,7 +4013,7 @@ mod tests {
                     JitEffect::DispatchOsr { run, slot, symbol, header: 3 },
                 ]
             );
-            assert_eq!(sched.osr_inflight(), 3);
+            assert_eq!(sched.osr_inflight, 3);
             for header in 1..=3 {
                 must_ok(
                     sched.feed(

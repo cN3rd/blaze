@@ -65,9 +65,6 @@ pub struct OfferBound {
     pub depth: u8,
 }
 
-/// The bounds the tier uses. Estimates, to be set from measurements on reth and tempo.
-pub const OFFER: OfferBound = OfferBound { one: 400, total: 4000, depth: 3 };
-
 /// Why no offer set was made.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OfferError {
@@ -220,29 +217,4 @@ fn pop(heap: &mut Vec<Candidate>) -> Option<Candidate> {
         at = best_child;
     }
     Some(best)
-}
-
-/// The offer set's digest, the part of the optimized record's key that names it (D100 point 8):
-/// BLAKE3 in derive-key mode under "blaze offer set v1", over the count as u32 little-endian and
-/// then each row's instance bytes and code bytes, in the order given. [`offer`] gives rows sorted
-/// by instance, so one graph gives one digest in any order. Counts beyond the v1 range
-/// use a separate domain with a little-endian u64 count.
-pub fn offer_digest(offer: &[Callee]) -> [u8; 32] {
-    let mut hasher = match u32::try_from(offer.len()) {
-        Ok(count) => {
-            let mut h = blake3::Hasher::new_derive_key("blaze offer set v1");
-            h.update(&count.to_le_bytes());
-            h
-        }
-        Err(_) => {
-            let mut h = blake3::Hasher::new_derive_key("blaze offer set v2");
-            h.update(&(offer.len() as u64).to_le_bytes());
-            h
-        }
-    };
-    for row in offer {
-        hasher.update(&row.instance.0);
-        hasher.update(&row.code.0);
-    }
-    *hasher.finalize().as_bytes()
 }
