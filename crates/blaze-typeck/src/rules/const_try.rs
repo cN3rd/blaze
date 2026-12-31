@@ -94,8 +94,8 @@ pub fn detect_desugared_try_match(body: &BodyView<'_>, match_expr: ExprId) -> Op
 mod tests {
     use super::detect_desugared_try_match;
     use crate::diag::DiagCode;
-    use crate::fixture::{Bb, Fx, rung_7c, show};
-    use crate::ids::{ExprId, ItemKey};
+    use crate::fixture::{Bb, Fx, rung_7c};
+    use crate::ids::ItemKey;
     use crate::infer::InferCtx;
     use crate::machine::Plant;
     use crate::world::Reads;

@@ -3786,10 +3786,10 @@ fn lower_record_type_in(
 #[cfg(test)]
 mod record_ops_tests {
     use super::{
-        BadRow, ConstIdx, ExprId, FnMode, IntTy, Name, PTy, PatEnd, PatRange,
+        BadRow, ConstIdx, ExprId, IntTy, Name, PTy, PatEnd, PatRange,
         PortableTys, Refused, TypeId, TypeRef, Types, UintTy, ZirBodyView, collect_type_regions,
         head, lower_record_type_ref, parse_pattern_type, pat_end, pattern_alternatives, scratch_vec, tc,
-        to_typeck, verification_mode,
+        to_typeck,
     };
     use crate::tests::{present, success};
     use alloc::{string::String, vec::Vec};
