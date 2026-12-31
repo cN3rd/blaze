@@ -364,10 +364,19 @@ impl<'m> HomeCodeStore<'m> {
         let disk_gen =
             self.lent.head_generation_on_disk().map_err(|error| refused(MANIFEST_KEY, error))?;
         if self.lent.generation() != disk_gen {
-            // An empty commit does not adopt a concurrent manifest. Never probe pins
-            // against the old view if GC could have swept their segments.
             if !self.lent.needs_commit() {
-                return Err(STALE_MANIFEST);
+                // A no-op commit cannot adopt the new manifest. Republish one pinned
+                // entry under our lease so this commit refreshes the view before
+                // checking every entry and pointer against it.
+                self.pin_pending()?;
+                let pins = self.lent_entries.borrow();
+                let Some((&raw, pin)) = pins.iter().next() else {
+                    return Err(STALE_MANIFEST);
+                };
+                let key = CasKey(ContentId(raw));
+                self.lent
+                    .refresh_parts(&key, Namespace::LOCAL, ReservedTag::Code.tag(), &[pin.bytes])
+                    .map_err(|error| refused(CodeKey(key.0), error))?;
             }
             self.lent.commit().map_err(|error| refused(MANIFEST_KEY, error))?;
             let current = self

@@ -820,3 +820,43 @@ fn untouched_home_code_store_has_no_activity_and_skips_disk_head_probe() -> Test
     );
     Ok(())
 }
+
+#[test]
+fn code_root_survives_a_concurrent_manifest_flip_without_pending_puts() -> TestResult<()> {
+    let sim = Sim::simulated(43);
+    let seed = process(sim.clone_shared(), 1)?;
+    let key = code_key(&parts(1), &builder());
+    let pointer = code_key(&parts(2), &builder());
+    let bytes = entry(1);
+    let mut seed_codes = HomeCodeStore::new(&seed);
+    seed_codes.put(CodeClass::Program, key, &bytes)?;
+    seed_codes.point(CodeClass::Program, pointer, key)?;
+    drop(seed_codes);
+    seed.commit()?;
+
+    let reader = process(sim.clone_shared(), 2)?;
+    let mut codes = HomeCodeStore::new(&reader);
+    assert_eq!(codes.pointed(pointer)?, Some(key));
+    assert_eq!(codes.get(key)?, Some(bytes.as_slice()));
+    assert!(!reader.needs_commit());
+
+    let writer = process(sim.clone_shared(), 3)?;
+    let other = CasKey(ContentId::of("concurrent code-store flip", b"other"));
+    writer.put(&other, Namespace::LOCAL, ReservedTag::Drive.tag(), b"other")?;
+    writer.commit()?;
+    let gc = process(sim.clone_shared(), 5)?;
+    gc.compact_foreground(32)?;
+    assert_ne!(reader.generation(), reader.head_generation_on_disk()?);
+
+    codes.ensure_persisted()?;
+    let reached = codes.reached();
+    drop(codes);
+    let index = reader.index(&reached)?;
+    reader.root_through("program.concurrent", &[index], blaze_cas::plain::ROOT_LIFE_NS)?;
+    reader.commit()?;
+    let verify = process(sim.clone_shared(), 4)?;
+    assert_eq!(verify.get(&CasKey(key.0))?.map(|record| record.bytes), Some(bytes.as_slice()));
+    assert_eq!(HomeCodeStore::new(&verify).pointed(pointer)?, Some(key));
+    assert!(verify.has_root("program.concurrent"));
+    Ok(())
+}
