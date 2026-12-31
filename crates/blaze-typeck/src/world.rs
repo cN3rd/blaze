@@ -1001,49 +1001,9 @@ impl TypeAttrs {
     /// `#[blaze::no_auto(Copy)]` / `#[no_auto(Copy)]`. Bit 63.
     pub const NO_AUTO_COPY: u64 = 1 << 63;
 
-    /// Whether this item carries `#[repr(C)]`.
-    pub const fn is_repr_c(self) -> bool {
-        (self.0 & Self::REPR_C) != 0
-    }
-
-    /// Whether this item carries `#[repr(transparent)]`.
-    pub const fn is_repr_transparent(self) -> bool {
-        (self.0 & Self::REPR_TRANSPARENT) != 0
-    }
-
-    /// Whether this struct carries a `Pod`-stable representation (`#[repr(C)]` or `#[repr(transparent)]`).
-    pub const fn has_pod_repr(self) -> bool {
-        (self.0 & (Self::REPR_C | Self::REPR_TRANSPARENT)) != 0
-    }
-
     /// Whether this ADT carries `#[blaze::pod]`.
     pub const fn is_pod(self) -> bool {
         (self.0 & Self::POD) != 0
-    }
-
-    /// Whether this ADT carries `#[blaze::zeroable]`.
-    pub const fn is_zeroable(self) -> bool {
-        (self.0 & Self::ZEROABLE) != 0
-    }
-
-    /// Whether this ADT is an interior-mutability primitive (`UnsafeCell` / `UnsafePinned`).
-    pub const fn is_interior_mut(self) -> bool {
-        (self.0 & Self::INTERIOR_MUT) != 0
-    }
-
-    /// Whether this ADT carries `#[rustc_layout_scalar_valid_range_start/end]`.
-    pub const fn has_restricted_valid_range(self) -> bool {
-        (self.0 & Self::SCALAR_VALID_RANGE_RESTRICTED) != 0
-    }
-
-    /// Whether this ADT forbids `0` via `#[rustc_layout_scalar_valid_range_start(s)]` (`s > 0`).
-    pub const fn has_nonzero_valid_range(self) -> bool {
-        (self.0 & Self::SCALAR_VALID_RANGE_NONZERO) != 0
-    }
-
-    /// Whether this enum lacks any variant with discriminant `0`.
-    pub const fn enum_lacks_zero_discr(self) -> bool {
-        (self.0 & Self::ENUM_NO_ZERO_DISCR) != 0
     }
 
     /// Sets `#[repr(align(1 << log2))]` minimum alignment.
@@ -1054,12 +1014,6 @@ impl TypeAttrs {
             None => 0,
         };
         TypeAttrs((self.0 & !Self::REPR_ALIGN_MASK) | (code << Self::REPR_ALIGN_SHIFT))
-    }
-
-    /// Minimum alignment declared by `#[repr(align(N))]`, or `1` when absent.
-    pub const fn repr_min_align(self) -> u32 {
-        let code = (self.0 & Self::REPR_ALIGN_MASK) >> Self::REPR_ALIGN_SHIFT;
-        if code == 0 { 1 } else { 1u32 << (code - 1) }
     }
 
     /// Sets `#[repr(packed(1 << log2))]` maximum field alignment (and sets [`Self::PACKED`]).
@@ -1076,41 +1030,9 @@ impl TypeAttrs {
         }
     }
 
-    /// Maximum field alignment declared by `#[repr(packed(N))]`, or `None` when unpacked.
-    pub const fn repr_packed_max_align(self) -> Option<u32> {
-        let code = (self.0 & Self::REPR_PACKED_MASK) >> Self::REPR_PACKED_SHIFT;
-        if code != 0 {
-            Some(1u32 << (code - 1))
-        } else if (self.0 & Self::PACKED) != 0 {
-            Some(1)
-        } else {
-            None
-        }
-    }
-
-    /// Whether this item carries `#[blaze::capability]`.
-    pub const fn is_capability(self) -> bool {
-        (self.0 & Self::CAPABILITY) != 0
-    }
-
     /// Whether this item carries `#[blaze::handle]`.
     pub const fn is_handle(self) -> bool {
         (self.0 & Self::HANDLE) != 0
-    }
-
-    /// Whether this ADT is defined in a `#![blaze::sans_io]` crate/module or marked `#[blaze::sans_io]`.
-    pub const fn is_sans_io(self) -> bool {
-        (self.0 & Self::SANS_IO) != 0
-    }
-
-    /// Whether this item carries `#[blaze::coarse_key]`.
-    pub const fn is_coarse_key(self) -> bool {
-        (self.0 & Self::COARSE_KEY) != 0
-    }
-
-    /// Whether this item carries `#[blaze::item_query]`.
-    pub const fn is_item_query(self) -> bool {
-        (self.0 & Self::ITEM_QUERY) != 0
     }
 
     /// Whether this item carries `#[blaze::pure]`.
@@ -1118,29 +1040,9 @@ impl TypeAttrs {
         (self.0 & Self::PURE) != 0
     }
 
-    /// Whether this item executes on a GPU device (`expect(device)`).
-    pub const fn is_device(self) -> bool {
-        (self.0 & Self::DEVICE) != 0
-    }
-
-    /// Whether calling this item requires workgroup-uniform control flow (`expect(convergent)`).
-    pub const fn is_convergent(self) -> bool {
-        (self.0 & Self::CONVERGENT) != 0
-    }
-
-    /// Whether calling this item requires at least subgroup-uniform control flow.
-    pub const fn is_subgroup_convergent(self) -> bool {
-        (self.0 & Self::SUBGROUP_CONVERGENT) != 0
-    }
-
     /// Whether this item carries `#[blaze::immovable]`.
     pub const fn is_immovable(self) -> bool {
         (self.0 & Self::IMMOVABLE) != 0
-    }
-
-    /// Whether this function moves values behind `&mut T` (`mem::swap`, `mem::replace`, `mem::take`).
-    pub const fn is_moves_pointed_mut(self) -> bool {
-        (self.0 & Self::MOVES_POINTED_MUT) != 0
     }
 
     /// Whether this item's body is checked in a constant context (`const`, `static`, `const fn`).
@@ -1156,11 +1058,6 @@ impl TypeAttrs {
     /// Whether this item carries `#[rustc_do_not_const_check]`.
     pub const fn do_not_const_check(self) -> bool {
         (self.0 & Self::DO_NOT_CONST_CHECK) != 0
-    }
-
-    /// Whether this ADT carries `#[blaze::reflect]`.
-    pub const fn is_reflect(self) -> bool {
-        (self.0 & Self::REFLECT) != 0
     }
 
     /// Whether this ADT carries `#[blaze::soa]`.

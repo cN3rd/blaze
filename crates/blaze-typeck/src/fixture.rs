@@ -2186,51 +2186,6 @@ impl Bb {
         }
     }
 
-    /// Marks loop expression `loop_expr` as `for pat in col_root.indices()` (`BodyView::for_indices_loops`).
-    pub fn mark_for_indices(&mut self, loop_expr: ExprId, pat: PatId, col_root: PatId) {
-        let entry = crate::body::ForIndicesLoop { loop_expr, pat, col_root };
-        match self.for_indices_loops.binary_search_by_key(&loop_expr, |r| r.loop_expr) {
-            Ok(i) => self.for_indices_loops[i] = entry,
-            Err(i) => self.for_indices_loops.insert(i, entry),
-        }
-    }
-
-    /// An anonymous record / inferred struct literal with explicit `..` defaults (`{ a: x, .. }`).
-    pub fn record_lit_defaults(&mut self, fields: &[(&str, ExprId)]) -> ExprId {
-        let fstart = ordinal(self.field_inits.len());
-        for &(name, expr) in fields {
-            self.field_inits.push(crate::body::FieldInit { name: Name::of(name), expr });
-        }
-        let flist = List { start: fstart, len: ordinal(fields.len()) };
-        self.e(Expr::Record { fields: flist, base: crate::body::StructBase::Defaults })
-    }
-
-    /// A nominal struct literal with explicit `..` defaults (`S { a: x, .. }`).
-    pub fn struct_lit_defaults(&mut self, segments: &[&str], fields: &[(&str, ExprId)]) -> ExprId {
-        let start = ordinal(self.segments.len());
-        for s in segments {
-            self.segments.push(Segment {
-                name: Name::of(s),
-                generic_args: List::EMPTY,
-                has_args: false,
-            });
-        }
-        let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath {
-            scope: ScopeId(0),
-            segments: List { start, len: ordinal(segments.len()) },
-            lang: None,
-            anchor: None,
-            inferred_enum: false,
-        });
-        let fstart = ordinal(self.field_inits.len());
-        for &(name, expr) in fields {
-            self.field_inits.push(crate::body::FieldInit { name: Name::of(name), expr });
-        }
-        let flist = List { start: fstart, len: ordinal(fields.len()) };
-        self.e(Expr::Struct { path, fields: flist, base: crate::body::StructBase::Defaults })
-    }
-
     /// The body as written in edition `ed`; the marked expressions and patterns keep theirs.
     pub fn body_edition(&mut self, ed: Edition) {
         self.edition = ed;
@@ -2501,58 +2456,6 @@ impl Bb {
             inferred_enum: false,
         });
         PathIdx(at)
-    }
-
-    /// A leading-dot inferred enum variant expression `.Variant` (unit or tuple callee).
-    pub fn inferred_variant(&mut self, variant: &str) -> ExprId {
-        let start = ordinal(self.segments.len());
-        self.segments.push(Segment {
-            name: Name::of(variant),
-            generic_args: List::EMPTY,
-            has_args: false,
-        });
-        let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath {
-            scope: ScopeId(0),
-            segments: List { start, len: 1 },
-            lang: None,
-            anchor: None,
-            inferred_enum: true,
-        });
-        self.e(Expr::Path(PathIdx(at)))
-    }
-
-    /// A leading-dot inferred enum struct variant expression `.Variant { fields.. }`.
-    pub fn inferred_variant_struct(
-        &mut self,
-        variant: &str,
-        fields: &[(&str, ExprId)],
-        base: Option<ExprId>,
-    ) -> ExprId {
-        let start = ordinal(self.segments.len());
-        self.segments.push(Segment {
-            name: Name::of(variant),
-            generic_args: List::EMPTY,
-            has_args: false,
-        });
-        let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath {
-            scope: ScopeId(0),
-            segments: List { start, len: 1 },
-            lang: None,
-            anchor: None,
-            inferred_enum: true,
-        });
-        let fstart = ordinal(self.field_inits.len());
-        for &(name, expr) in fields {
-            self.field_inits.push(crate::body::FieldInit { name: Name::of(name), expr });
-        }
-        let flist = List { start: fstart, len: ordinal(fields.len()) };
-        let base = match base {
-            Some(e) => crate::body::StructBase::Expr(e),
-            None => crate::body::StructBase::None,
-        };
-        self.e(Expr::Struct { path, fields: flist, base })
     }
 
     /// A value path to the lang item `l`, as a desugaring writes it.
@@ -2839,24 +2742,6 @@ impl Bb {
             tail,
             scope: ScopeId(0),
         })
-    }
-
-    /// Marks `let` statement `s` as a lexical `region [mut] r = init;` statement.
-    pub fn mark_region(&mut self, s: StmtId) {
-        self.region_stmts.push(s);
-        self.region_stmts.sort_unstable();
-    }
-
-    /// Marks `let` statement `s` as a lexical `with cap = init;` statement.
-    pub fn mark_with(&mut self, s: StmtId) {
-        self.with_stmts.push(s);
-        self.with_stmts.sort_unstable();
-    }
-
-    /// Attaches an explicit `T in r` region annotation to pattern `p`.
-    pub fn pat_in_region(&mut self, p: PatId, region: &str) {
-        self.pat_regions.push((p, Name::of(region)));
-        self.pat_regions.sort_unstable_by_key(|&(pat, _)| pat);
     }
 
     pub fn view(&self, owner: ItemKey, root: ExprId) -> BodyView<'_> {

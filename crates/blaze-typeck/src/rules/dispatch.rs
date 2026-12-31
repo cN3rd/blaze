@@ -580,30 +580,6 @@ const fn stmt_mask(node: Stmt) -> u128 {
     }
 }
 
-// `Def` is the item-head vocabulary visible to this crate. Body lints have no head handlers.
-#[inline]
-const fn item_mask(node: Def) -> u128 {
-    match node {
-        Def::Fn(..)
-        | Def::Const(..)
-        | Def::Static(..)
-        | Def::Ctor { .. }
-        | Def::Adt(..)
-        | Def::Trait(..)
-        | Def::TyParam(..)
-        | Def::Prim(..)
-        | Def::SelfTy
-        | Def::Alias(..) => 0,
-    }
-}
-
-impl ActiveLintMask {
-    /// Whether this pass has work for a resolved item head.
-    pub const fn dispatches_item(self, head: Def) -> bool {
-        item_mask(head) & self.0 != 0
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(super) enum MethodTag {
