@@ -2100,7 +2100,6 @@ impl<'id> InstExprSoa<'id> {
             &mut self.stable[..],
         )
     }
-    fn free(self) {}
 }
 
 #[derive(Clone, Copy, Debug)]

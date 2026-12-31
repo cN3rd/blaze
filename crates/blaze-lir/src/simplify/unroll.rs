@@ -3670,14 +3670,6 @@ mod tests {
         agree_on(&func, &out.func, &[0, 1, 2, 3, 4, 6], "nested, inner param on the outer latch");
     }
 
-    /// Which rewiring [`rotation_agrees`] runs: the pass, or (the planted control) the
-    /// rewiring before 2026-11-28, which made no exit parameter for a header parameter live
-    /// past the loop.
-    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-    enum Rewire {
-        Pass,
-        DropExitParams,
-    }
 
 
 
