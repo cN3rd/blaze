@@ -72,7 +72,18 @@ enum SysBroken {
 
 impl fmt::Display for SysBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Open { path, expected, got } => {
+                write!(f, "open {path}: expected {expected}, got {got}")
+            }
+            Self::Read { fd, expected, got } => {
+                write!(f, "read {fd}: expected {expected:?}, got {got:?}")
+            }
+            Self::Env { name, expected, got } => {
+                write!(f, "env {name}: expected {expected:?}, got {got:?}")
+            }
+            Self::EnvAsked { name, times } => write!(f, "env {name} asked {times} times"),
+        }
     }
 }
 
